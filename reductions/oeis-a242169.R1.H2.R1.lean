@@ -10,6 +10,8 @@ certificate for Franel's recurrence in PR #131209. The reflection argument
 is due to Frazer Jarvis and Helena Verrill. The digit congruence specializes
 Lucas's theorem. Additional proofs and this reduction are by @follperson
 with OpenAI Codex.
+Éric Delaygue proved a stronger digit-valuation bound for the Franel numbers.
+The prime-power density proof below uses separated digit blocks.
 
 The small-prime test H1 is proved here. The open estimate H2 bounds the
 product of the full prime powers from its local tests. The final equivalence
@@ -736,3 +738,659 @@ theorem density_one_five_or_seven (p : ℕ) (hp : p.Prime) (hc : p%8=5 ∨ p%8=7
       atTop (𝓝 1) :=
   density_one_of_occurs p hp ⟨_,central_divisor p hp hc⟩
 end FranelFrequency
+
+
+namespace FranelPrimePowers
+/-! This proof of the prime-power density implication uses gaps between groups of base-p digits. Éric Delaygue obtained a stronger valuation bound for Franel numbers in Theorem 1 and §1.6 of Arithmetic properties of Apéry-like numbers (arXiv:1310.4131). The Lean proof and the counting argument are by @follperson with OpenAI Codex. -/
+open Polynomial Finset
+
+namespace PadicPolynomial
+
+lemma coeff_expansion_mul {R : Type*} [CommSemiring R] (p a r : ℕ)
+    (hp : 0 < p) (hr : r < p) (f g : R[X]) (hg : g.natDegree ≤ 2*r) :
+    (expand R p f * g).coeff (p*a+r) = f.coeff a * g.coeff r := by
+  classical
+  rw [coeff_mul, Finset.sum_eq_single (p*a,r)]
+  · rw [coeff_expand_mul' hp]
+  · rintro ⟨i,j⟩ hij hne
+    have heq : i+j = p*a+r := Finset.HasAntidiagonal.mem_antidiagonal.mp hij
+    rw [coeff_expand hp]
+    split_ifs with hdvd
+    · by_cases hj : g.coeff j = 0
+      · simp [hj]
+      have hjbound : j ≤ 2*r := (le_natDegree_of_ne_zero hj).trans hg
+      have hjmod : j%p = r := by
+        have h := congrArg (fun n : ℕ => n%p) heq
+        simpa [Nat.add_mod, Nat.mod_eq_zero_of_dvd hdvd, Nat.mod_eq_of_lt hr] using h
+      have hjr : j=r := by
+        by_cases hjp : j < p
+        · simpa [Nat.mod_eq_of_lt hjp] using hjmod
+        · have hge : p ≤ j := by omega
+          rw [Nat.mod_eq_sub_mod hge, Nat.mod_eq_of_lt (by omega : j-p<p)] at hjmod
+          omega
+      apply (hne ?_).elim
+      exact Prod.ext (by omega) hjr
+    · simp
+  · intro h
+    exact (h (Finset.HasAntidiagonal.mem_antidiagonal.mpr rfl)).elim
+
+theorem lift_powers {R : Type*} [CommRing R] (p : ℕ) (x y : R)
+    (h : (p : R) ∣ x-y) (s : ℕ) :
+    (p : R)^(s+1) ∣ x^(p^s)-y^(p^s) := by
+  induction s with
+  | zero => simpa using h
+  | succ s ih =>
+    rw [pow_succ p s,pow_mul,pow_mul,← geom_sum₂_mul, pow_succ]
+    rw [mul_comm ((p:R) ^ (s+1)) (p:R)]
+    apply mul_dvd_mul _ ih
+    apply dvd_geom_sum₂_self
+    exact (dvd_pow_self (p:R) (by omega : s+1≠0)).trans ih
+
+lemma frob_two (p : ℕ) (hp : p.Prime) (F : ℤ[X][X]) :
+    (p : ℤ[X][X]) ∣ F^p-(expand _ p (F.map (expand ℤ p).toRingHom)) := by
+  let : Fact p.Prime := ⟨hp⟩
+  let f := Int.castRingHom (ZMod p)
+  let M := mapRingHom f
+  have hf (q : ℤ[X]) : M ((expand ℤ p) q) = (M q)^p := by
+    change Polynomial.map f _ = _
+    rw [map_expand,ZMod.expand_card]
+    rfl
+  have hm : Polynomial.map M ((expand _ p (F.map (expand ℤ p).toRingHom))) = (Polynomial.map M F)^p := by
+    rw [map_expand, ← map_frobenius_expand p, map_expand]
+    congr 1
+    ext1 i
+    simp only [coeff_map, frobenius_def]
+    exact hf _
+  let G := F^p-(expand _ p (F.map (expand ℤ p).toRingHom))
+  have zeroP : Polynomial.map M G=0 := by rw [show G=F^p-(expand _ p (F.map (expand ℤ p).toRingHom)) by rfl,Polynomial.map_sub,Polynomial.map_pow,hm,sub_self]
+  change C (C (p : ℤ)) ∣ G
+  rw [C_dvd_iff_dvd_coeff]
+  intro i
+  rw [C_dvd_iff_dvd_coeff]
+  intro j
+  apply (ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mp
+  have hx := congrArg (fun q : (ZMod p)[X][X] => (q.coeff i).coeff j) zeroP
+  simpa [M,f] using hx
+
+end PadicPolynomial
+
+/-! The Franel number is the central bivariate coefficient of
+`((1+x)(1+y)(1+xy))^n`. Uses only the registered Franel definition. -/
+namespace FranelPeriod
+open Polynomial Finset OMA.S_oeis_a242169
+
+theorem central_coefficient {R : Type*} [CommSemiring R] (n : ℕ) :
+    Polynomial.coeff (Polynomial.coeff (((1 + C (X : R[X])) * (1 + X) *
+      (1 + C (X : R[X]) * X) : R[X][X]) ^ n) n) n =
+      (franel n : R) := by
+  let A : R[X] := (1+X)^n
+  let B : R[X][X] := (1+X)^n
+  have hA : (1+C (X : R[X]) : R[X][X])^n = C A := by simp [A]
+  have ht (i : ℕ) :
+      C A * B * ((C (X : R[X]) * X)^i * 1^(n-i) * (n.choose i : R[X][X])) =
+      (C (A * X^i) * B * X^i) * (n.choose i : R[X][X]) := by
+    simp only [one_pow,mul_one,mul_pow,map_mul,map_pow]
+    ring
+  have hi (i : ℕ) (hin : i ≤ n) :
+      (((C (A * X^i) * B * X^i) * (n.choose i : R[X][X])).coeff n).coeff n =
+        (n.choose i : R)^3 := by
+    simp only [coeff_mul_natCast,coeff_mul_X_pow',if_pos hin,coeff_C_mul,
+      B,coeff_one_add_X_pow]
+    simp only [A,coeff_one_add_X_pow]
+    rw [Nat.choose_symm hin]
+    ring
+  rw [mul_pow,mul_pow,hA]
+  change ((C A * B * (1+C (X : R[X])*X)^n).coeff n).coeff n = _
+  rw [add_comm 1,add_pow,mul_sum]
+  simp_rw [ht,finsetSum_coeff]
+  unfold franel
+  push_cast
+  apply sum_congr rfl
+  intro i hi'
+  exact hi i (by simpa using mem_range.mp hi')
+
+end FranelPeriod
+
+namespace FranelPeriod
+open Polynomial
+
+theorem outer_degree {R : Type*} [CommSemiring R] (n : ℕ) :
+    Polynomial.natDegree (((1+C (X:R[X]))*(1+X)*(1+C (X:R[X])*X):R[X][X]) ^ n) ≤ 2*n := by
+  have hc : (1+C (X:R[X]) : R[X][X]).natDegree ≤ 0 := by
+    have he : (1+C (X:R[X]) : R[X][X]) = C (1+X) := by simp
+    rw [he]; simp
+  have hb : (1+X:R[X][X]).natDegree ≤ 1 :=
+    natDegree_add_le_of_degree_le (by simp) natDegree_X_le
+  have hd : (1+C (X:R[X])*X:R[X][X]).natDegree ≤ 1 := by
+    apply natDegree_add_le_of_degree_le (by simp)
+    simpa using natDegree_mul_le_of_le (show (C (X:R[X])).natDegree ≤ 0 by simp)
+      (natDegree_X_le (R:=R[X]))
+  have hk := natDegree_mul_le_of_le (natDegree_mul_le_of_le hc hb) hd
+  simpa [Nat.mul_comm] using natDegree_pow_le_of_le n hk
+
+lemma swap_coeff {R : Type*} [CommSemiring R] (P : R[X][X]) (i j : ℕ) :
+    ((Bivariate.swap P).coeff i).coeff j = (P.coeff j).coeff i := by
+  induction P using Polynomial.induction_on' with
+  | add p q hp hq => simp [hp,hq]
+  | monomial n a =>
+    induction a using Polynomial.induction_on' with
+    | add a b ha hb => simp [ha,hb]
+    | monomial m r =>
+      simp only [Bivariate.swap_monomial_monomial, coeff_monomial]
+      by_cases hn : n = j <;> by_cases hm : m = i <;> simp [coeff_monomial,hn,hm]
+
+/-- Every coefficient of K^n outside the square [0,2n]^2 vanishes. -/
+theorem coefficient_support {R : Type*} [CommSemiring R] (n i j : ℕ)
+    (h : 2*n < i ∨ 2*n < j) :
+    (((((1+C (X:R[X]))*(1+X)*(1+C (X:R[X])*X):R[X][X])^n).coeff i).coeff j) = 0 := by
+  let K : R[X][X] := (1+C (X:R[X]))*(1+X)*(1+C (X:R[X])*X)
+  have hz (a b : ℕ) (ha : 2*n<a) : ((K^n).coeff a).coeff b = 0 := by
+    rw [coeff_eq_zero_of_natDegree_lt ((outer_degree n).trans_lt ha)]
+    simp
+  have hs : Bivariate.swap K = K := by
+    simp only [K,map_mul,map_add,map_one,Bivariate.swap_X,Bivariate.swap_Y]
+    ring
+  rcases h with h | h
+  · exact hz i j h
+  · change ((K^n).coeff i).coeff j = 0
+    rw [← swap_coeff (K^n) j i, map_pow, hs]
+    exact hz j i h
+end FranelPeriod
+
+namespace FranelSeparation
+open Polynomial
+theorem iterated (p : ℕ) (hp : p.Prime) (F : ℤ[X][X]) (a e t : ℕ) :
+    (p : ℤ[X][X])^(e+1) ∣ F^(a*p^e*p^t)-(expand _ (p^t) ((F^(a*p^e)).map (expand ℤ (p^t)).toRingHom)) := by
+  let D (q : ℕ) : ℤ[X][X] →+* ℤ[X][X] :=
+    (expand _ q).toRingHom.comp (mapRingHom (expand ℤ q).toRingHom)
+  change (p : ℤ[X][X])^(e+1) ∣ F^(a*p^e*p^t)-D (p^t) (F^(a*p^e))
+  have one (Q : ℤ[X][X]) : D 1 Q=Q := by
+    change expand _ 1 (Q.map (expand ℤ 1).toRingHom)=Q
+    rw [expand_one]
+    ext1 i
+    simp [coeff_map]
+  have compose (u v : ℕ) (Q : ℤ[X][X]) : D u (D v Q)=D (u*v) Q := by
+    change expand _ u ((expand _ v (Q.map (expand ℤ v).toRingHom)).map (expand ℤ u).toRingHom)=_
+    rw [map_expand,←expand_mul,Polynomial.map_map]
+    change expand _ (u*v) (Q.map _) = expand _ (u*v) (Q.map _)
+    apply congrArg (expand _ (u*v))
+    apply congrArg (fun f : ℤ[X] →+* ℤ[X] => Q.map f)
+    apply RingHom.ext
+    intro T
+    change expand ℤ u (expand ℤ v T)=expand ℤ (u*v) T
+    rw [expand_mul]
+  have once (p : ℕ) (hp : p.Prime) (F : ℤ[X][X]) (a e : ℕ) :
+      (p : ℤ[X][X])^(e+1) ∣ F^(a*p^e*p)-D p (F^(a*p^e)) := by
+    have h := PadicPolynomial.lift_powers p ((F^a)^p) (D p (F^a)) (PadicPolynomial.frob_two p hp _) e
+    rw [←map_pow,←pow_mul,←pow_mul,←pow_mul] at h
+    convert h using 2
+    congr 1
+    ring
+  induction t with
+  | zero => simp [one]
+  | succ t ih =>
+    have h := once p hp F (a*p^t) e
+    rw [show a*p^t*p^e=a*p^e*p^t by ring] at h
+    have hm := map_dvd (D p) ih
+    rw [map_sub,compose,show D p ((p:ℤ[X][X])^(e+1))=(p:ℤ[X][X])^(e+1) by simp] at hm
+    have hsum := dvd_add h hm
+    rw [sub_add_sub_cancel] at hsum
+    rw [pow_succ p t, ← Nat.mul_assoc, show D (p^t*p)=D (p*p^t) by rw [Nat.mul_comm]]
+    exact hsum
+end FranelSeparation
+
+namespace FranelSeparation
+open Polynomial OMA.S_oeis_a242169
+
+theorem separate (p : ℕ) (hp : p.Prime) (e a b t : ℕ) (hb : b < p^t) :
+    (p:ℤ)^(e+1) ∣ (franel (a*p^e*p^t+b):ℤ) -
+      (franel (a*p^e):ℤ)*(franel b:ℤ) := by
+  let D (q : ℕ) : ℤ[X][X] →+* ℤ[X][X] :=
+    (expand _ q).toRingHom.comp (mapRingHom (expand ℤ q).toRingHom)
+  let K : ℤ[X][X] := (1+C (X:ℤ[X]))*(1+X)*(1+C (X:ℤ[X])*X)
+  let A := a*p^e
+  let q := p^t
+  have hq : 0 < q := pow_pos hp.pos _
+  have hin : ((K^b).coeff b).natDegree ≤ 2*b := by
+    apply natDegree_le_iff_coeff_eq_zero.mpr
+    intro j hj
+    exact FranelPeriod.coefficient_support b b j (Or.inr hj)
+  have hout : (K^b).natDegree ≤ 2*b := FranelPeriod.outer_degree b
+  have hext : (((D q (K^A)*K^b).coeff (q*A+b)).coeff (q*A+b))
+       = (franel A:ℤ)*(franel b:ℤ) := by
+    change ((expand _ q ((K^A).map (expand ℤ q).toRingHom)*K^b).coeff _).coeff _=_
+    rw [PadicPolynomial.coeff_expansion_mul q A b hq hb _ _ hout,coeff_map]
+    change (expand ℤ q ((K^A).coeff A)*(K^b).coeff b).coeff (q*A+b)=_
+    rw [PadicPolynomial.coeff_expansion_mul q A b hq hb _ _ hin]
+    exact congrArg₂ (·*·) (FranelPeriod.central_coefficient A) (FranelPeriod.central_coefficient b)
+  have hi : (p:ℤ[X][X])^(e+1) ∣ K^(A*q)-D q (K^A) := iterated p hp K a e t
+  have h := dvd_mul_of_dvd_left hi (K^b)
+  rw [sub_mul, ←pow_add] at h
+  have h' : C (C ((p:ℤ)^(e+1))) ∣ K^(A*q+b)-D q (K^A)*K^b := by
+    simpa only [map_pow,map_natCast] using h
+  have hh := (C_dvd_iff_dvd_coeff _ _).mp ((C_dvd_iff_dvd_coeff _ _).mp h' (A*q+b)) (A*q+b)
+  rw [coeff_sub,coeff_sub,show (((K^(A*q+b)).coeff (A*q+b)).coeff (A*q+b))
+        = (franel (A*q+b):ℤ) from FranelPeriod.central_coefficient _] at hh
+  rw [Nat.mul_comm q A] at hext
+  rw [hext] at hh
+  exact hh
+end FranelSeparation
+
+namespace PadicForcing
+
+/-- Concatenating a p-divisible separated word forces arbitrary p-adic precision. -/
+theorem forcing_word (A : ℕ → ℤ) (p E : ℕ) (hp : p.Prime)
+    (sep : ∀ a b t, b < p^t →
+      (p:ℤ)^(E+1) ∣ A (a*p^E*p^t+b) - A (a*p^E)*A b)
+    (u : ℕ) (hu : (p:ℤ) ∣ A (u*p^E)) :
+    ∃ B r : ℕ, 1 < B ∧ r < B ∧ ∀ a b j : ℕ, b < B^j →
+      (p:ℤ)^(E+1) ∣ A (a*B^(j+1)+r*B^j+b) := by
+  have build : ∀ i : ℕ, i ≤ E+1 →
+      ∃ W : ℕ, p^E ∣ W ∧ (p:ℤ)^i ∣ A W := by
+    intro i
+    induction i with
+    | zero => intro hi; exact ⟨0,dvd_zero _,by simp⟩
+    | succ i ih =>
+      intro hi
+      obtain ⟨W,hW,hA⟩ := ih (by omega)
+      let t := W+1
+      have ht : W < p^t := by
+        have h := Nat.lt_pow_self (n:=W+1) hp.one_lt
+        exact lt_trans (by omega : W < W+1) h
+      refine ⟨u*p^E*p^t+W, ?_, ?_⟩
+      · obtain ⟨w,hw⟩ := hW
+        refine ⟨u*p^t+w, ?_⟩
+        rw [hw]; ring
+      · have hs := (pow_dvd_pow (p:ℤ) hi).trans (sep u W t ht)
+        have hm : (p:ℤ)^(i+1) ∣ A (u*p^E)*A W := by
+          simpa [pow_succ,mul_comm] using mul_dvd_mul hu hA
+        simpa only [sub_add_cancel] using dvd_add hs hm
+  obtain ⟨W,hW,hA⟩ := build (E+1) le_rfl
+  let t := W+1
+  have ht : W < p^t := by
+    have h := Nat.lt_pow_self (n:=W+1) hp.one_lt
+    exact lt_trans (by omega : W < W+1) h
+  let B := p^(t+E)
+  have hB : 1 < B := one_lt_pow₀ hp.one_lt (by dsimp [t]; omega)
+  have hWB : W < B := ht.trans_le (Nat.pow_le_pow_right hp.pos (by omega))
+  refine ⟨B,W,hB,hWB,?_⟩
+  intro a b j hb
+  have hpref : (p:ℤ)^(E+1) ∣ A (a*B+W) := by
+    have hs := sep a W t ht
+    have hm : (p:ℤ)^(E+1) ∣ A (a*p^E)*A W := dvd_mul_of_dvd_right hA _
+    have h := dvd_add hs hm
+    have he : a*p^E*p^t+W = a*B+W := by dsimp only [B]; rw [pow_add]; ring
+    simpa only [sub_add_cancel,he] using h
+  obtain ⟨w,hw⟩ := hW
+  let q := a*p^t+w
+  have hq : q*p^E = a*B+W := by
+    have hh : q*p^E = a*B+p^E*w := by
+      dsimp only [q,B]
+      rw [pow_add]
+      ring
+    exact hh.trans (congrArg (fun z => a*B+z) hw.symm)
+  have hb' : b < p^((t+E)*j) := by simpa [B,pow_mul] using hb
+  have hs := sep q b ((t+E)*j) hb'
+  have hm : (p:ℤ)^(E+1) ∣ A (q*p^E)*A b := by rw [hq]; exact dvd_mul_of_dvd_left hpref _
+  have h := dvd_add hs hm
+  have he : q*p^E*p^((t+E)*j)+b = a*B^(j+1)+W*B^j+b := by
+    have hpow : p^((t+E)*j) = B^j := by dsimp only [B]; rw [pow_mul]
+    rw [hq,hpow,pow_succ]
+    ring
+  simpa only [sub_add_cancel,he] using h
+
+end PadicForcing
+
+namespace FranelPadicFinish
+open OMA.S_oeis_a242169 OMA.R_oeis_a242169_R1_H2_R1.FranelLocal
+/-- Appending zero base-p digits preserves a prime divisor. -/
+theorem shifted_occurrence (p : ℕ) (hp : p.Prime) (u : ℕ)
+    (hu : p ∣ franel u) (E : ℕ) : p ∣ franel (u*p^E) := by
+  have hzero : franel 0 = 1 := by norm_num [franel]
+  have step (a : ℕ) : Nat.ModEq p (franel (p*a)) (franel a) := by
+    simpa only [Nat.add_zero,hzero,mul_one] using franel_lucas hp a 0 hp.pos
+  induction E with
+  | zero => simpa using hu
+  | succ E ih =>
+    have hd := ((step (u*p^E)).dvd_iff (dvd_refl p)).mpr ih
+    have he : u*p^(E+1) = p*(u*p^E) := by rw [pow_succ]; ring
+    rw [he]
+    exact hd
+
+
+end FranelPadicFinish
+
+namespace FranelPadicCount
+open Finset Filter
+open scoped Topology
+
+lemma split_base (B n : ℕ) : n=(n/B)*B+n%B := by
+  simpa [Nat.mul_comm,Nat.add_comm] using (Nat.mod_add_div n B).symm
+
+/-- A rejected string exposes a genuine occurrence of the specified block. -/
+lemma bad_block_of_false (B r : ℕ) (A : ℕ → ℕ → Bool)
+    (hzero : ∀ n, A 0 n=true)
+    (hstep : ∀ k n, A (k+1) n=if n%B=r then false else A k (n/B)) (hB : 0< B) (k n : ℕ)
+    (h : A k n=false) :
+    ∃ a b j : ℕ, j< k ∧ b< B^j ∧ n=a*B^(j+1)+r*B^j+b := by
+  induction k generalizing n with
+  | zero => simp [hzero] at h
+  | succ k ih =>
+    by_cases hd : n%B=r
+    · refine ⟨n/B,0,0,by omega,by simp,?_⟩
+      simpa only [Nat.zero_add,pow_one,pow_zero,mul_one,add_zero,hd] using split_base B n
+    · have ht : A k (n/B)=false := by simpa only [hstep,if_neg hd] using h
+      obtain ⟨a,b,j,hj,hb,he⟩ := ih (n/B) ht
+      refine ⟨a,b*B+n%B,j+1,by omega,?_,?_⟩
+      · rw [pow_succ]
+        calc b*B+n%B < b*B+B := Nat.add_lt_add_left (Nat.mod_lt n hB) _
+             _ = (b+1)*B := by ring
+             _ ≤ B^j*B := Nat.mul_le_mul_right B (by omega)
+      · calc n=(n/B)*B+n%B := split_base B n
+             _=(a*B^(j+1)+r*B^j+b)*B+n%B := by rw [he]
+             _=a*B^(j+1+1)+r*B^(j+1)+(b*B+n%B) := by
+               rw [pow_succ B (j+1),pow_succ B j]
+               ring
+
+/-- At most (B-1)^k strings of k blocks avoid the forbidden block. -/
+theorem avoids_count_le (B r : ℕ) (A : ℕ → ℕ → Bool)
+    (hzero : ∀ n, A 0 n=true)
+    (hstep : ∀ k n, A (k+1) n=if n%B=r then false else A k (n/B)) (hB : 0< B) (hr : r< B) (k : ℕ) :
+    ((range (B^k)).filter (fun n => A k n=true)).card ≤ (B-1)^k := by
+  induction k with
+  | zero => simp [hzero]
+  | succ k ih =>
+    let S := (range (B^k)).filter (fun n => A k n=true)
+    let D := (range B).erase r
+    have incl : (range (B^(k+1))).filter (fun n => A (k+1) n=true) ⊆
+        (S.product D).image (fun q => q.1*B+q.2) := by
+      intro n hn
+      obtain ⟨hnN,hnA⟩ := mem_filter.mp hn
+      have hnlt := mem_range.mp hnN
+      have hd : n%B≠r := by intro hd; simp [hstep,hd] at hnA
+      have ht : A k (n/B)=true := by simpa only [hstep,if_neg hd] using hnA
+      have hq : n/B< B^k := (Nat.div_lt_iff_lt_mul hB).mpr (by simpa only [pow_succ] using hnlt)
+      refine mem_image.mpr ⟨(n/B,n%B),mem_product.mpr ⟨?_,?_⟩,(split_base B n).symm⟩
+      · exact mem_filter.mpr ⟨mem_range.mpr hq,ht⟩
+      · exact mem_erase.mpr ⟨hd,mem_range.mpr (Nat.mod_lt n hB)⟩
+    have hD : D.card=B-1 := by
+      have h := card_erase_add_one (mem_range.mpr hr)
+      simp only [card_range] at h
+      change D.card+1=B at h
+      omega
+    calc
+      ((range (B^(k+1))).filter (fun n => A (k+1) n=true)).card ≤
+          ((S.product D).image (fun q => q.1*B+q.2)).card := card_le_card incl
+      _ ≤ (S.product D).card := card_image_le
+      _ = S.card*D.card := card_product S D
+      _ ≤ (B-1)^k*(B-1) := Nat.mul_le_mul ih hD.le
+      _ = (B-1)^(k+1) := (pow_succ _ _).symm
+
+lemma avoids_of_not_property (P : ℕ → Prop) (B r : ℕ) (A : ℕ → ℕ → Bool)
+    (hzero : ∀ n, A 0 n=true)
+    (hstep : ∀ k n, A (k+1) n=if n%B=r then false else A k (n/B)) (hB : 0< B)
+    (hforce : ∀ a b j : ℕ, b< B^j → P (a*B^(j+1)+r*B^j+b))
+    (n : ℕ) (hn : ¬P n) (k : ℕ) : A k n=true := by
+  cases hval : A k n with
+  | false =>
+    obtain ⟨a,b,j,hj,hb,he⟩ := bad_block_of_false B r A hzero hstep hB k n hval
+    exfalso
+    apply hn
+    rw [he]
+    exact hforce a b j hb
+  | true => rfl
+
+/-- The finite bound requires only a single block which forces the property. -/
+theorem complement_count_pow_le (P : ℕ → Prop) [DecidablePred P]
+    (B r : ℕ) (hB : 1< B) (hr : r< B)
+    (hforce : ∀ a b j : ℕ, b< B^j → P (a*B^(j+1)+r*B^j+b)) (k : ℕ) :
+    ((range (B^k)).filter (fun n => ¬P n)).card ≤ (B-1)^k := by
+  let T : (ℕ → Bool) → ℕ → Bool := fun f n => if n%B=r then false else f (n/B)
+  let A : ℕ → ℕ → Bool := fun k => T^[k] (fun _ => true)
+  have hzero : ∀ n, A 0 n=true := by intro n; rfl
+  have hstep : ∀ k n, A (k+1) n=if n%B=r then false else A k (n/B) := by
+    intro k n
+    dsimp only [A]
+    rw [Function.iterate_succ_apply']
+  apply le_trans (card_le_card ?_) (avoids_count_le B r A hzero hstep (by omega) hr k)
+  intro n hn
+  obtain ⟨hnN,hnP⟩ := mem_filter.mp hn
+  exact mem_filter.mpr ⟨hnN,avoids_of_not_property P B r A hzero hstep (by omega) hforce n hnP k⟩
+
+/-- Upper-bound variant of FranelFrequency.geometric_count_density. -/
+theorem geometric_count_density_le (C : ℕ → ℕ) (hmono : Monotone C) (p b : ℕ)
+    (hp : 1< p) (hb : b< p) (hcount : ∀ k : ℕ, C (p^k)≤ b^k) :
+    Tendsto (fun N : ℕ => (C N : ℝ)/N) atTop (𝓝 0) := by
+  have hlog : Tendsto (Nat.log p) atTop atTop := by
+    refine tendsto_atTop.mpr fun k => ?_
+    filter_upwards [eventually_ge_atTop (p^k)] with N hN
+    exact Nat.le_log_of_pow_le hp hN
+  have hr : 0≤(b:ℝ)/p := by positivity
+  have hpR : 0<(p:ℝ) := by exact_mod_cast (by omega : 0< p)
+  have hr1 : (b:ℝ)/p<1 := (div_lt_one hpR).mpr (by exact_mod_cast hb)
+  have hlim := (tendsto_pow_atTop_nhds_zero_of_lt_one hr hr1).comp hlog
+  have hu : Tendsto (fun N : ℕ => (b:ℝ)*((b:ℝ)/p)^(Nat.log p N)) atTop (𝓝 0) := by
+    simpa using (tendsto_const_nhds (x:=(b:ℝ))).mul hlim
+  apply squeeze_zero' _ _ hu
+  · exact Eventually.of_forall fun n => by positivity
+  · filter_upwards [eventually_ge_atTop 1] with N hN
+    let k := Nat.log p N
+    have hlo : p^k≤ N := Nat.pow_log_le_self p (by omega)
+    have hhi : N< p^(k+1) := (Nat.log_lt_iff_lt_pow hp (by omega)).mp (Nat.lt_succ_self k)
+    have hnum : C N≤ b^(k+1) := (hmono hhi.le).trans (hcount (k+1))
+    calc
+      (C N : ℝ)/N ≤ (b:ℝ)^(k+1)/(p:ℝ)^k :=
+        div_le_div₀ (by positivity) (by exact_mod_cast hnum) (by positivity) (by exact_mod_cast hlo)
+      _ = (b:ℝ)*((b:ℝ)/p)^k := by rw [div_pow,pow_succ]; ring
+
+/-- Conditional p-adic/block density theorem, independent of Franel arithmetic. -/
+theorem complement_density_zero (P : ℕ → Prop) [DecidablePred P]
+    (B r : ℕ) (hB : 1< B) (hr : r< B)
+    (hforce : ∀ a b j : ℕ, b< B^j → P (a*B^(j+1)+r*B^j+b)) :
+    Tendsto (fun N : ℕ => (((range N).filter (fun n => ¬P n)).card : ℝ)/(N:ℝ))
+      atTop (𝓝 0) := by
+  let C := fun N => ((range N).filter (fun n => ¬P n)).card
+  have hm : Monotone C := by
+    intro N M hNM
+    apply card_le_card
+    intro n hn
+    obtain ⟨hnN,hnP⟩ := mem_filter.mp hn
+    exact mem_filter.mpr ⟨mem_range.mpr ((mem_range.mp hnN).trans_le hNM),hnP⟩
+  exact geometric_count_density_le C hm B (B-1) hB (by omega)
+    (complement_count_pow_le P B r hB hr hforce)
+/-- Equivalent density-one formulation for the forced property. -/
+theorem density_one (P : ℕ → Prop) [DecidablePred P]
+    (B r : ℕ) (hB : 1<B) (hr : r<B)
+    (hforce : ∀ a b j : ℕ, b<B^j → P (a*B^(j+1)+r*B^j+b)) :
+    Tendsto (fun N : ℕ => (((range N).filter P).card : ℝ)/(N:ℝ)) atTop (𝓝 1) := by
+  have hc := complement_density_zero P B r hB hr hforce
+  have hl : Tendsto (fun N : ℕ => 1-(((range N).filter (fun n => ¬P n)).card : ℝ)/(N:ℝ))
+      atTop (𝓝 1) := by simpa using tendsto_const_nhds.sub hc
+  apply hl.congr'
+  filter_upwards [eventually_ge_atTop 1] with N hN
+  have he : ((range N).filter P).card+((range N).filter (fun n => ¬P n)).card=N := by
+    simpa only [card_range] using (card_filter_add_card_filter_not (s:=range N) P)
+  have hcast : (((range N).filter P).card : ℝ)+
+      (((range N).filter (fun n => ¬P n)).card : ℝ)=(N:ℝ) := by exact_mod_cast he
+  have hn : (N:ℝ)≠0 := by exact_mod_cast (by omega : N≠0)
+  field_simp [hn]
+  linarith
+end FranelPadicCount
+
+namespace FranelPadicFinish
+open Finset Filter OMA.S_oeis_a242169
+open OMA.R_oeis_a242169_R1_H2_R1.FranelLocal
+open scoped Topology
+
+/-- For each fixed positive exponent, almost all Franel numbers are divisible
+by that power of any prime occurring in the sequence. -/
+theorem density_one_of_occurs (p : ℕ) (hp : p.Prime)
+    (hocc : ∃ u : ℕ, p ∣ franel u) (e : ℕ) (he : 0 < e) :
+    Tendsto (fun N : ℕ =>
+      (((range N).filter (fun n => p^e ∣ franel n)).card : ℝ)/N)
+      atTop (𝓝 1) := by
+  obtain ⟨E,rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : e ≠ 0)
+  obtain ⟨u,hu⟩ := hocc
+  have hshift : (p:ℤ) ∣ (franel (u*p^E):ℤ) := by
+    exact_mod_cast shifted_occurrence p hp u hu E
+  obtain ⟨B,r,hB,hr,hforce⟩ := PadicForcing.forcing_word
+    (fun n => (franel n:ℤ)) p E hp (FranelSeparation.separate p hp E) u hshift
+  apply FranelPadicCount.density_one (fun n => p^(E+1) ∣ franel n) B r hB hr
+  intro a b j hb
+  exact_mod_cast hforce a b j hb
+
+/-- In particular the result holds for every prime congruent to 5 or 7 modulo 8. -/
+theorem five_or_seven_density (p : ℕ) (hp : p.Prime) (hc : p%8=5 ∨ p%8=7)
+    (e : ℕ) (he : 0 < e) :
+    Tendsto (fun N : ℕ =>
+      (((range N).filter (fun n => p^e ∣ franel n)).card : ℝ)/N)
+      atTop (𝓝 1) :=
+  density_one_of_occurs p hp ⟨_,FranelFrequency.central_divisor p hp hc⟩ e he
+
+end FranelPadicFinish
+
+namespace FranelPadicFinish
+open Finset Filter OMA.S_oeis_a242169
+open scoped Topology
+
+/-- Finite intersections of density-one predicates still have density one. -/
+theorem density_and (P Q : ℕ → Prop) [DecidablePred P] [DecidablePred Q]
+    (hp : Tendsto (fun N : ℕ => (((range N).filter P).card : ℝ)/N) atTop (𝓝 1))
+    (hq : Tendsto (fun N : ℕ => (((range N).filter Q).card : ℝ)/N) atTop (𝓝 1)) :
+    Tendsto (fun N : ℕ => (((range N).filter (fun n => P n ∧ Q n)).card : ℝ)/N)
+      atTop (𝓝 1) := by
+  have hl : Tendsto (fun N : ℕ => (((range N).filter P).card : ℝ)/N +
+      (((range N).filter Q).card : ℝ)/N - 1) atTop (𝓝 1) := by
+    simpa using (hp.add hq).sub (tendsto_const_nhds (x:=(1:ℝ)))
+  apply tendsto_of_tendsto_of_tendsto_of_le_of_le' hl tendsto_const_nhds
+  · filter_upwards [eventually_ge_atTop 1] with N hN
+    have he : (range N).filter (fun n => P n ∧ Q n) =
+        ((range N).filter P) ∩ ((range N).filter Q) := by ext n; simp [and_assoc,and_left_comm,and_comm]
+    have hu : (((range N).filter P) ∪ ((range N).filter Q)).card ≤ N := by
+      simpa using card_le_card (union_subset (filter_subset P (range N)) (filter_subset Q (range N)))
+    have hc := card_union_add_card_inter ((range N).filter P) ((range N).filter Q)
+    rw [← he] at hc
+    have hh : ((range N).filter P).card + ((range N).filter Q).card ≤
+        N + ((range N).filter (fun n => P n ∧ Q n)).card := by omega
+    have hh' : (((range N).filter P).card : ℝ) + ((range N).filter Q).card ≤
+        N + ((range N).filter (fun n => P n ∧ Q n)).card := by exact_mod_cast hh
+    have hn : (0:ℝ)<N := by exact_mod_cast hN
+    apply (le_div_iff₀ hn).mpr
+    field_simp
+    nlinarith
+  · filter_upwards [eventually_ge_atTop 1] with N hN
+    apply (div_le_one (by exact_mod_cast hN : (0:ℝ)<N)).mpr
+    exact_mod_cast (show ((range N).filter (fun n => P n ∧ Q n)).card ≤ N by simpa using card_le_card (filter_subset (fun n : ℕ => P n ∧ Q n) (range N)))
+
+theorem density_finset (s : Finset ℕ) (P : ℕ → ℕ → Prop) [∀ p, DecidablePred (P p)]
+    (h : ∀ p ∈ s, Tendsto (fun N : ℕ => (((range N).filter (P p)).card : ℝ)/N) atTop (𝓝 1)) :
+    Tendsto (fun N : ℕ => (((range N).filter (fun n => ∀ p ∈ s, P p n)).card : ℝ)/N) atTop (𝓝 1) := by
+  induction s using Finset.induction_on with
+  | empty =>
+    simp only [notMem_empty, false_implies, implies_true, filter_true_of_mem,card_range]
+    apply tendsto_const_nhds.congr'
+    filter_upwards [eventually_ge_atTop 1] with N hN
+    simp [show (N:ℝ)≠0 by exact_mod_cast (by omega : N≠0)]
+  | @insert p s hp ih =>
+    have h1 := h p (mem_insert_self _ _)
+    have h2 := ih (fun q hq => h q (mem_insert_of_mem hq))
+    simpa only [mem_insert,forall_eq_or_imp] using density_and (P p) (fun n => ∀ q ∈ s, P q n) h1 h2
+
+lemma modulus_iff_prime_powers (m v : ℕ) (hm : 0 < m) :
+    m ∣ v ↔ ∀ p ∈ m.primeFactors, p^(m.factorization p) ∣ v := by
+  constructor
+  · intro h p hp
+    have hpr := Nat.prime_of_mem_primeFactors hp
+    exact ((hpr.pow_dvd_iff_le_factorization (by omega : m≠0)).mpr le_rfl).trans h
+  · intro h
+    apply (Nat.dvd_iff_prime_pow_dvd_dvd v m).mpr
+    intro p k hp hpk
+    by_cases hk : k=0
+    · simp [hk]
+    have hd : p ∣ m := (dvd_pow_self p hk).trans hpk
+    have hmem := hp.mem_primeFactors hd (by omega : m≠0)
+    exact (pow_dvd_pow p ((hp.pow_dvd_iff_le_factorization (by omega : m≠0)).mp hpk)).trans (h p hmem)
+
+/-- Prime support characterizes density-one divisibility for every positive modulus. -/
+theorem modulus_density_iff (m : ℕ) (hm : 0 < m) :
+    (Tendsto (fun N : ℕ => (((range N).filter (fun n => m ∣ franel n)).card : ℝ)/N)
+      atTop (𝓝 1)) ↔
+      ∀ p : ℕ, p.Prime → p ∣ m → ∃ n : ℕ, p ∣ franel n := by
+  constructor
+  · intro h p hp hpm
+    by_contra hn
+    have hz : ∀ N : ℕ, ((range N).filter (fun n => m ∣ franel n)).card = 0 := by
+      intro N
+      apply card_eq_zero.mpr
+      apply eq_empty_iff_forall_notMem.mpr
+      intro n hn'
+      exact hn ⟨n,hpm.trans (mem_filter.mp hn').2⟩
+    have h0 : Tendsto (fun N : ℕ => (((range N).filter (fun n => m ∣ franel n)).card : ℝ)/N) atTop (𝓝 0) := by
+      simpa only [hz,Nat.cast_zero,zero_div] using tendsto_const_nhds (x:=(0:ℝ))
+    have := tendsto_nhds_unique h h0
+    norm_num at this
+  · intro h
+    have hd := density_finset m.primeFactors (fun p n => p^(m.factorization p) ∣ franel n) (by
+      intro p hp
+      have hpr := Nat.prime_of_mem_primeFactors hp
+      have hpm := Nat.dvd_of_mem_primeFactors hp
+      exact density_one_of_occurs p hpr (h p hpr hpm) (m.factorization p)
+        (hpr.factorization_pos_of_dvd (by omega : m≠0) hpm))
+    simpa only [← modulus_iff_prime_powers m _ hm] using hd
+
+/-- A single occurrence of a positive modulus already forces density one. -/
+theorem density_one_of_modulus_occurs (m : ℕ) (hm : 0 < m)
+    (hocc : ∃ n, m ∣ franel n) :
+    Tendsto (fun N : ℕ => (((range N).filter (fun n => m ∣ franel n)).card : ℝ)/N) atTop (𝓝 1) := by
+  apply (modulus_density_iff m hm).mpr
+  intro p hp hpm
+  obtain ⟨n,hn⟩ := hocc
+  exact ⟨n,hpm.trans hn⟩
+
+/-- Finite products preserve density-one Franel divisibility. -/
+theorem product_density_one (s : Finset ℕ) (M : ℕ → ℕ)
+    (hpos : ∀ i ∈ s, 0 < M i)
+    (hd : ∀ i ∈ s, Tendsto (fun N : ℕ =>
+      (((range N).filter (fun n => M i ∣ franel n)).card : ℝ)/N) atTop (𝓝 1)) :
+    Tendsto (fun N : ℕ =>
+      (((range N).filter (fun n => (∏ i ∈ s, M i) ∣ franel n)).card : ℝ)/N) atTop (𝓝 1) := by
+  apply (modulus_density_iff _ (Finset.prod_pos hpos)).mpr
+  intro p hp hpm
+  obtain ⟨i,hi,hpi⟩ := (hp.prime.dvd_finsetProd_iff M).mp hpm
+  exact (modulus_density_iff (M i) (hpos i hi)).mp (hd i hi) p hp hpi
+
+/-- Least common multiples preserve density-one divisibility. -/
+theorem lcm_density_one (a b : ℕ) (ha : 0 < a) (hb : 0 < b)
+    (hda : Tendsto (fun N : ℕ => (((range N).filter (fun n => a ∣ franel n)).card : ℝ)/N) atTop (𝓝 1))
+    (hdb : Tendsto (fun N : ℕ => (((range N).filter (fun n => b ∣ franel n)).card : ℝ)/N) atTop (𝓝 1)) :
+    Tendsto (fun N : ℕ => (((range N).filter (fun n => Nat.lcm a b ∣ franel n)).card : ℝ)/N) atTop (𝓝 1) := by
+  apply (modulus_density_iff _ (Nat.lcm_pos ha hb)).mpr
+  intro p hp hpm
+  rcases hp.dvd_lcm.mp hpm with h | h
+  · exact (modulus_density_iff a ha).mp hda p hp h
+  · exact (modulus_density_iff b hb).mp hdb p hp h
+
+/-- All positive2,5,7-smooth moduli divide a density-one set of Franel numbers. -/
+theorem smooth_257_density_one (m : ℕ) (hm : 0 < m)
+    (hsmooth : ∀ p : ℕ, p.Prime → p ∣ m → p=2 ∨ p=5 ∨ p=7) :
+    Tendsto (fun N : ℕ => (((range N).filter (fun n => m ∣ franel n)).card : ℝ)/N) atTop (𝓝 1) := by
+  apply (modulus_density_iff m hm).mpr
+  intro p hp hpm
+  rcases hsmooth p hp hpm with rfl | rfl | rfl
+  · exact ⟨1,by decide +kernel⟩
+  · exact ⟨2,by decide +kernel⟩
+  · exact ⟨3,by decide +kernel⟩
+
+theorem powers_257_density_one (a b c : ℕ) :
+    Tendsto (fun N : ℕ =>
+      (((range N).filter (fun n => 2^a*5^b*7^c ∣ franel n)).card : ℝ)/N) atTop (𝓝 1) := by
+  apply smooth_257_density_one _ (by positivity)
+  intro p hp hd
+  rcases hp.dvd_mul.mp hd with h | h
+  · rcases hp.dvd_mul.mp h with h | h
+    · exact Or.inl ((Nat.prime_dvd_prime_iff_eq hp (by decide)).mp (hp.dvd_of_dvd_pow h))
+    · exact Or.inr (Or.inl ((Nat.prime_dvd_prime_iff_eq hp (by decide)).mp (hp.dvd_of_dvd_pow h)))
+  · exact Or.inr (Or.inr ((Nat.prime_dvd_prime_iff_eq hp (by decide)).mp (hp.dvd_of_dvd_pow h)))
+
+end FranelPadicFinish
+end FranelPrimePowers
