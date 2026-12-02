@@ -1394,3 +1394,444 @@ theorem powers_257_density_one (a b c : ℕ) :
 
 end FranelPadicFinish
 end FranelPrimePowers
+
+/-!
+## Primitive divisors along unbounded subsequences
+
+Each of the residue classes 5 and 7 modulo 8 contributes primitive divisors at
+infinitely many different indices. If S is the set of such indices for either
+class, then the sum over n in S of 1 / log(2n+1) diverges. For each fixed
+k and B, almost every Franel number has at least k distinct prime divisors
+greater than B in that class.
+
+The first occurrence of a prime that divides a Franel number is primitive.
+Jarvis and Verrill guarantee occurrence for the two classes through their
+middle-index criterion. Dirichlet's theorem and Mathlib's L-series estimates
+control primes in each progression. For a fixed first index n, the product of
+the primes first appearing there divides Fr(n), bounding the total reciprocal
+weight that the index can receive. @follperson with OpenAI Codex supplied
+the following formalization and the index-sum bound. The assertion at every
+positive index remains open.
+-/
+
+
+/-! Primitive Franel divisors on infinite subsequences, not at every index.
+Sun posed the original question; @azmiozgen formalized it, @julianibarz supplied
+the parent reduction. The imported reflection/Lucas framework credits
+Jarvis–Verrill; Delaygue's work supplies the broader divisibility context.
+The first-occurrence and frequency arguments here are additional consequences. -/
+namespace FranelPrimitiveFrequency
+open Finset Filter OMA.S_oeis_a242169
+open OMA.R_oeis_a242169_R1_H2_R1.FranelLocal
+open scoped Topology
+
+lemma franel_pos (n : ℕ) : 0<franel n := by
+  unfold franel
+  apply Finset.sum_pos'
+  · intro i hi; exact Nat.zero_le _
+  · exact ⟨0,mem_range.mpr (by omega),by simp⟩
+
+/-- Any infinite occurring prime family gives primitive divisors at arbitrarily late indices. -/
+theorem primitive_unbounded (P : ℕ → Prop)
+    (hinf : {p : ℕ | p.Prime ∧ P p}.Infinite)
+    (hocc : ∀ p, p.Prime → P p → ∃ n, p∣franel n) (N B : ℕ) :
+    ∃ n p : ℕ, N<n ∧ 1<n ∧ B<p ∧ p.Prime ∧ P p ∧ p∣franel n ∧
+      (∀ m<n, ¬p∣franel m) ∧ 2*n<p := by
+  classical
+  let Q := ∏ i ∈ range (N+2), franel i
+  have hQ : 0<Q := Finset.prod_pos (fun i hi => franel_pos i)
+  obtain ⟨p,hp,hbig⟩ := Set.infinite_iff_exists_gt.mp hinf (max Q B)
+  have ex := hocc p hp.1 hp.2
+  let n := Nat.find ex
+  have hd : p∣franel n := Nat.find_spec ex
+  have hprim : ∀ m<n, ¬p∣franel m := fun m hm => Nat.find_min ex hm
+  have hn : N+1<n := by
+    by_contra h
+    have hmem : n∈range (N+2) := mem_range.mpr (by omega)
+    have hdiv : p∣Q := hd.trans (Finset.dvd_prod_of_mem (f:=franel) hmem)
+    have hle := Nat.le_of_dvd hQ hdiv
+    omega
+  exact ⟨n,p,by omega,by omega,by omega,hp.1,hp.2,hd,hprim,
+    primitive_prime_gt_twice (by omega) hp.1 hd hprim⟩
+
+/-- Every compatible Dirichlet progression contains primitive Franel divisors arbitrarily late. -/
+theorem primitive_in_progression (q a : ℕ) (hq : q≠0) (hcop : a.Coprime q)
+    (h8 : 8∣q) (hgood : a%8=5 ∨ a%8=7) (N B : ℕ) :
+    ∃ n p : ℕ, N<n ∧ 1<n ∧ B<p ∧ p.Prime ∧ p ≡ a [MOD q] ∧ p∣franel n ∧
+      (∀ m<n, ¬p∣franel m) ∧ 2*n<p := by
+  apply primitive_unbounded (fun p => p ≡ a [MOD q])
+    (Nat.infinite_setOfPred_prime_and_modEq hq hcop) ?_ N B
+  intro p hp hm
+  have hmod : p%8=a%8 := hm.of_dvd h8
+  exact ⟨_,FranelFrequency.central_divisor p hp (by omega)⟩
+
+/-- In each of the classes5 and7 modulo8, primitive divisors occur at unbounded indices. -/
+theorem primitive_in_class (c : ℕ) (hc : c=5 ∨ c=7) (N B : ℕ) :
+    ∃ n p : ℕ, N<n ∧ 1<n ∧ B<p ∧ p.Prime ∧ p%8=c ∧ p∣franel n ∧
+      (∀ m<n, ¬p∣franel m) ∧ 2*n<p := by
+  have hcop : c.Coprime 8 := by rcases hc with rfl | rfl <;> decide
+  have hg : c%8=5 ∨ c%8=7 := by omega
+  obtain ⟨n,p,hn,hn1,hB,hp,hm,hd,hprim,hlarge⟩ :=
+    primitive_in_progression 8 c (by decide) hcop (dvd_refl 8) hg N B
+  exact ⟨n,p,hn,hn1,hB,hp,by simpa only [Nat.ModEq,show c%8=c by omega] using hm,hd,hprim,hlarge⟩
+
+/-- Infinitely many actual indices have a primitive prime divisor in each class. -/
+theorem infinite_primitive_indices (c : ℕ) (hc : c=5 ∨ c=7) :
+    {n : ℕ | 1<n ∧ ∃ p : ℕ, p.Prime ∧ p%8=c ∧ p∣franel n ∧
+      (∀ m<n, ¬p∣franel m) ∧ 2*n<p}.Infinite := by
+  apply Set.infinite_iff_exists_gt.mpr
+  intro N
+  obtain ⟨n,p,hn,hn1,hB,hp,hm,hd,hprim,hlarge⟩ := primitive_in_class c hc N 0
+  exact ⟨n,⟨hn1,p,hp,hm,hd,hprim,hlarge⟩,hn⟩
+end FranelPrimitiveFrequency
+
+namespace FranelPrimitiveFrequency
+open Finset Filter OMA.S_oeis_a242169
+open scoped Topology
+
+lemma density_one_mono (P Q : ℕ → Prop) [DecidablePred P] [DecidablePred Q]
+    (hPQ : ∀ n, P n → Q n)
+    (hP : Tendsto (fun N : ℕ => (((range N).filter P).card : ℝ)/N) atTop (𝓝 1)) :
+    Tendsto (fun N : ℕ => (((range N).filter Q).card : ℝ)/N) atTop (𝓝 1) := by
+  apply tendsto_of_tendsto_of_tendsto_of_le_of_le' hP tendsto_const_nhds
+  · apply Eventually.of_forall
+    intro N
+    apply div_le_div_of_nonneg_right _ (by positivity)
+    exact_mod_cast card_le_card (show (range N).filter P ⊆ (range N).filter Q by
+      intro n hn
+      obtain ⟨hn,hp⟩ := mem_filter.mp hn
+      exact mem_filter.mpr ⟨hn,hPQ n hp⟩)
+  · filter_upwards [eventually_ge_atTop 1] with N hN
+    apply (div_le_one (by exact_mod_cast hN : (0:ℝ)<N)).mpr
+    exact_mod_cast (show ((range N).filter Q).card≤N by simpa using card_le_card (filter_subset Q (range N)))
+
+lemma infinite_large_class_primes (c : ℕ) (hc : c=5 ∨ c=7) (B : ℕ) :
+    {p : ℕ | p.Prime ∧ p%8=c ∧ B<p}.Infinite := by
+  have hcop : c.Coprime 8 := by rcases hc with rfl | rfl <;> decide
+  apply Set.infinite_iff_exists_gt.mpr
+  intro N
+  obtain ⟨p,hbig,hp,hm⟩ := Nat.forall_exists_prime_gt_and_modEq (max N B) (by decide : 8≠0) hcop
+  have hmod : p%8=c := by simpa only [Nat.ModEq,show c%8=c by omega] using hm
+  exact ⟨p,⟨hp,hmod,by omega⟩,by omega⟩
+
+/-- Almost every Franel number has arbitrarily many large prime factors in either specified class. -/
+theorem many_class_prime_factors (c : ℕ) (hc : c=5 ∨ c=7) (k B : ℕ) :
+    Tendsto (fun N : ℕ => (((range N).filter (fun n =>
+      k≤((franel n).primeFactors.filter (fun p => B<p ∧ p%8=c)).card)).card : ℝ)/N)
+      atTop (𝓝 1) := by
+  classical
+  obtain ⟨S,hS,hcard⟩ := (infinite_large_class_primes c hc B).exists_subset_card_eq k
+  let m := ∏ p ∈ S,p
+  have hm : 0 < m := Finset.prod_pos (fun p hp => (hS hp).1.pos)
+  have hd : Tendsto (fun N : ℕ => (((range N).filter (fun n => m∣franel n)).card : ℝ)/N)
+      atTop (𝓝 1) := by
+    apply (FranelPrimePowers.FranelPadicFinish.modulus_density_iff m hm).mpr
+    intro p hp hpm
+    obtain ⟨q,hq,hpq⟩ := (hp.prime.dvd_finsetProd_iff (fun q : ℕ => q)).mp hpm
+    have heq : p=q := (Nat.prime_dvd_prime_iff_eq hp (hS hq).1).mp hpq
+    have hmod : p%8=c := by simpa only [heq] using (hS hq).2.1
+    exact ⟨_,FranelFrequency.central_divisor p hp (by omega)⟩
+  apply density_one_mono (fun n => m∣franel n) _ ?_ hd
+  intro n hn
+  rw [←hcard]
+  apply card_le_card
+  intro p hp
+  have hgood := hS hp
+  have hdiv : p∣m := Finset.dvd_prod_of_mem (f:=fun p : ℕ => p) hp
+  exact mem_filter.mpr ⟨hgood.1.mem_primeFactors (hdiv.trans hn) (Nat.ne_of_gt (franel_pos n)),
+    hgood.2.2,hgood.2.1⟩
+
+/-- Forgetting the class yields the requested large distinct-factor frequency. -/
+theorem many_large_prime_factors (k B : ℕ) :
+    Tendsto (fun N : ℕ => (((range N).filter (fun n =>
+      k≤((franel n).primeFactors.filter (fun p => B<p)).card)).card : ℝ)/N)
+      atTop (𝓝 1) := by
+  apply density_one_mono (fun n => k≤((franel n).primeFactors.filter
+      (fun p => B<p ∧ p%8=5)).card) _ ?_ (many_class_prime_factors 5 (Or.inl rfl) k B)
+  intro n hn
+  apply hn.trans (card_le_card ?_)
+  intro p hp
+  obtain ⟨hp,hB,hmod⟩ := mem_filter.mp hp
+  exact mem_filter.mpr ⟨hp,hB⟩
+
+/-- Any fixed finite initial product of Franel numbers divides almost every later value. -/
+theorem previous_product_density (K : ℕ) :
+    Tendsto (fun N : ℕ => (((range N).filter (fun n =>
+      (∏ i ∈ range K,franel i)∣franel n)).card : ℝ)/N) atTop (𝓝 1) := by
+  have hm : 0 < ∏ i ∈ range K,franel i := Finset.prod_pos (fun i hi => franel_pos i)
+  apply (FranelPrimePowers.FranelPadicFinish.modulus_density_iff _ hm).mpr
+  intro p hp hd
+  obtain ⟨i,hi,hpi⟩ := (hp.prime.dvd_finsetProd_iff franel).mp hd
+  exact ⟨i,hpi⟩
+end FranelPrimitiveFrequency
+
+/-! Unweighted reciprocal divergence for primes in every invertible residue class.
+This is the classical strengthened Dirichlet theorem, proved from Mathlib's
+L-series residue-class lower bound and Tannery dominated convergence.
+Mathlib's Dirichlet L-series development is by Michael Stoll; its Tannery
+formalization is by David Loeffler. This classical unweighted corollary is
+formalized here by @follperson with OpenAI Codex. -/
+namespace PrimesHarmonic
+open Filter ArithmeticFunction
+open ArithmeticFunction.vonMangoldt
+open scoped Topology
+
+lemma normalized_log_bound {x s : ℝ} (hx : 0< x) :
+    (s-1)*Real.log x / x^s ≤ 1/x := by
+  have h : (s-1)*Real.log x ≤ x^(s-1) := by
+    rw [Real.rpow_def_of_pos hx]
+    have he := Real.add_one_le_exp (Real.log x*(s-1))
+    nlinarith
+  rw [show s=(s-1)+1 by ring, Real.rpow_add hx, Real.rpow_one]
+  apply (div_le_div_iff₀ (mul_pos (Real.rpow_pos_of_pos hx _) hx) hx).mpr
+  nlinarith
+
+/-- The reciprocal sum over primes in an invertible arithmetic progression diverges. -/
+theorem not_summable_residue {q : ℕ} [NeZero q] (a : ZMod q) (ha : IsUnit a) :
+    ¬ Summable (fun n : ℕ => if n.Prime ∧ (n : ZMod q)=a then (1:ℝ)/n else 0) := by
+  classical
+  intro hsum
+  let b (n : ℕ) : ℝ :=
+    (if n.Prime ∧ (n:ZMod q)=a then (1:ℝ)/n else 0) +
+      (if n.Prime then 0 else residueClass a n)/n
+  have hb : Summable b := hsum.add (summable_residueClass_non_primes_div a)
+  let f (s : ℝ) (n : ℕ) : ℝ := (s-1)*residueClass a n/(n:ℝ)^s
+  have hsub : Tendsto (fun s : ℝ => s-1) (𝓝 1) (𝓝 0) := by
+    simpa using (tendsto_id.sub_const (1:ℝ) :
+      Tendsto (fun s : ℝ => s-1) (𝓝 1) (𝓝 (1-1)))
+  have hlimit (n : ℕ) : Tendsto (fun s => f s n) (𝓝[>] (1:ℝ)) (𝓝 0) := by
+    by_cases hn : n=0
+    · subst n
+      simpa only [f,residueClass_apply_zero,mul_zero,zero_div] using
+        (tendsto_const_nhds : Tendsto (fun _ : ℝ => (0:ℝ)) (𝓝[>] 1) (𝓝 0))
+    have hnR : (n:ℝ)≠0 := by exact_mod_cast hn
+    have hp := (Real.continuousAt_const_rpow (a:=(n:ℝ)) (b:=(1:ℝ)) hnR).tendsto
+    have ht : Tendsto (fun s : ℝ => (s-1)*residueClass a n/(n:ℝ)^s) (𝓝 1) (𝓝 0) := by
+      convert (hsub.mul_const (residueClass a n)).div hp (by simpa using hnR) using 1 <;> first | rfl | norm_num
+    exact ht.mono_left nhdsWithin_le_nhds
+  have hbound : ∀ᶠ s in 𝓝[>] (1:ℝ), ∀ n, ‖f s n‖ ≤ b n := by
+    filter_upwards [Ioc_mem_nhdsGT (by norm_num : (1:ℝ)<2)] with s hs n
+    have ht : 0≤ s-1 := by linarith [hs.1]
+    have hres := residueClass_nonneg a n
+    have hf : 0≤ f s n := by dsimp [f]; positivity
+    rw [Real.norm_eq_abs,abs_of_nonneg hf]
+    by_cases hn : n=0
+    · subst n; simp [f,b]
+    have hnR : 0<(n:ℝ) := by exact_mod_cast (Nat.pos_of_ne_zero hn)
+    by_cases hp : n.Prime
+    · by_cases hr : (n:ZMod q)=a
+      · simpa [f,b,residueClass,hp,hr,vonMangoldt_apply_prime hp] using
+          (normalized_log_bound (s:=s) hnR)
+      · simp [f,b,residueClass,hp,hr]
+    · have hpow : (n:ℝ)≤(n:ℝ)^s := by
+        calc (n:ℝ)=(n:ℝ)^(1:ℝ) := (Real.rpow_one _).symm
+             _ ≤ (n:ℝ)^s := Real.rpow_le_rpow_of_exponent_le (by exact_mod_cast (Nat.one_le_iff_ne_zero.mpr hn)) hs.1.le
+      have hnum : (s-1)*residueClass a n≤ residueClass a n :=
+        mul_le_of_le_one_left hres (by linarith [hs.2])
+      have he : f s n≤ residueClass a n/n := by
+        calc f s n≤ residueClass a n/(n:ℝ)^s :=
+               div_le_div_of_nonneg_right hnum (Real.rpow_nonneg (by positivity) _)
+             _≤ residueClass a n/n := div_le_div_of_nonneg_left hres hnR hpow
+      simpa only [b,if_neg hp,if_neg (not_and_of_not_left _ hp),zero_add] using he
+  have hz : Tendsto (fun s : ℝ => ∑' n, f s n) (𝓝[>] 1) (𝓝 0) := by
+    simpa using tendsto_tsum_of_dominated_convergence hb hlimit hbound
+  obtain ⟨C,hC⟩ := LSeries_residueClass_lower_bound ha
+  have hlim : Tendsto (fun s : ℝ => (∑' n, f s n)+C*(s-1)) (𝓝[>] 1) (𝓝 0) := by
+    simpa using hz.add ((hsub.mono_left nhdsWithin_le_nhds).const_mul C)
+  have hle : (q.totient:ℝ)⁻¹≤0 := by
+    apply ge_of_tendsto hlim
+    filter_upwards [Ioc_mem_nhdsGT (by norm_num : (1:ℝ)<2)] with s hs
+    have h := hC hs
+    have hmul := (div_le_iff₀ (sub_pos.mpr hs.1)).mp (sub_le_iff_le_add.mp h)
+    have he : (∑' n, f s n)=(s-1)*∑' n, residueClass a n/(n:ℝ)^s := by
+      simp only [f,mul_div_assoc,tsum_mul_left]
+    rw [he]
+    nlinarith only [hmul]
+  have hq : 0<(q.totient:ℝ)⁻¹ := inv_pos.mpr (by exact_mod_cast q.totient.pos_of_neZero)
+  exact (not_le_of_gt hq) hle
+end PrimesHarmonic
+
+namespace PrimitiveHarmonic
+open Finset
+
+/-- A product-size bound controls the reciprocal mass in one primitive-index fibre. -/
+theorem fibre_bound (T : Finset ℕ) (m F : ℕ) (hm : 1 ≤ m) (hF:0  <  F)
+    (hprime:∀p∈T,p.Prime) (hdiv:∀p∈T,p ∣ F) (hlow:∀p∈T,2*m  <  p)
+    (hupper:F ≤ 8^m) :
+    (∑ p∈T, (1:ℝ)/p)  ≤  Real.log 8 / Real.log (2*m+1) := by
+  have hsub : T ⊆ F.primeFactors := by
+    intro p hp
+    exact Nat.mem_primeFactors.mpr ⟨hprime p hp,hdiv p hp,by omega⟩
+  have hd : (∏p∈T,p) ∣ F :=
+    (Finset.prod_dvd_prod_of_subset T F.primeFactors id hsub).trans (Nat.prod_primeFactors_dvd F)
+  have hpw : (2*m+1)^T.card ≤ 8^m := by
+    calc (2*m+1)^T.card = ∏ _p∈T, (2*m+1) := by simp
+         _  ≤  ∏ p∈T,p := Finset.prod_le_prod (fun _ _ => Nat.zero_le _) (fun p hp => by have := hlow p hp; omega)
+         _  ≤  F := Nat.le_of_dvd hF hd
+         _  ≤  8^m := hupper
+  have hlog : (T.card:ℝ)*Real.log (2*m+1)  ≤  (m:ℝ)*Real.log 8 := by
+    have hreal : ((2*m+1:ℕ):ℝ)^T.card ≤ (8:ℝ)^m := by exact_mod_cast hpw
+    have h := Real.log_le_log (by positivity : (0:ℝ) < ((2*m+1:ℕ):ℝ)^T.card) hreal
+    simpa only [Real.log_pow,Nat.cast_add,Nat.cast_mul,Nat.cast_ofNat,Nat.cast_one] using h
+  have hbase : (0:ℝ) < 2*m+1 := by positivity
+  have hden : 0 < Real.log (2*m+1) := Real.log_pos (by exact_mod_cast (show 1 < 2*m+1 by omega))
+  calc (∑p∈T,(1:ℝ)/p)  ≤  ∑_p∈T,(1:ℝ)/(2*m+1) := by
+         apply Finset.sum_le_sum
+         intro p hp
+         exact one_div_le_one_div_of_le hbase (by exact_mod_cast (show 2*m+1 ≤ p by have:=hlow p hp;omega))
+       _ = (T.card:ℝ)/(2*m+1) := by simp [div_eq_mul_inv]
+       _  ≤  Real.log 8/Real.log (2*m+1) := by
+         apply (div_le_div_iff₀ hbase hden).mpr
+         have hh : (m:ℝ) ≤ 2*m+1 := by nlinarith [show (0:ℝ) ≤ m from Nat.cast_nonneg m]
+         have hl8 : 0 ≤ Real.log (8:ℝ) := Real.log_nonneg (by norm_num)
+         nlinarith
+end PrimitiveHarmonic
+
+namespace PrimitiveHarmonic
+open Finset
+open scoped Classical
+
+/-- Divergent reciprocal mass cannot be compressed into a summable image when
+its mass in each fibre is bounded by a constant times the image weight. -/
+theorem not_summable_image (P : ℕ→Prop) [DecidablePred P] (σ : ℕ→ℕ) (w : ℕ→ℝ) (C : ℝ)
+    (hC : 0 ≤ C) (hw:∀n,0 ≤ w n)
+    (hdiv : ¬ Summable (fun p : ℕ => if P p then (1:ℝ)/p else 0))
+    (hfibre : ∀ (T : Finset ℕ) (m : ℕ),
+      (∀p∈T,P p ∧ σ p=m) → (∑p∈T,(1:ℝ)/p) ≤ C*w m) :
+    ¬ Summable (fun n : ℕ => if ∃p,P p ∧ σ p=n then w n else 0) := by
+  classical
+  intro hs
+  let g (n:ℕ) : ℝ := if ∃p,P p ∧ σ p=n then w n else 0
+  have hnon : ∀n,0 ≤ g n := by intro n;dsimp[g];split_ifs  <;> simp_all
+  apply hdiv
+  apply summable_of_sum_le (c:=C*∑'n,g n)
+    (show 0 ≤ (fun p : ℕ => if P p then (1:ℝ)/p else 0) from by
+      intro p; dsimp; split_ifs  <;> positivity)
+  intro T
+  let Q := T.filter P
+  have hmaps : ∀p∈Q,σ p∈Q.image σ := fun p hp => mem_image.mpr ⟨p,hp,rfl⟩
+  calc (∑p∈T,if P p then (1:ℝ)/p else 0) = ∑p∈Q,(1:ℝ)/p := (sum_filter ..).symm
+       _ = ∑m∈Q.image σ,∑p∈Q.filter (fun p=>σ p=m),(1:ℝ)/p :=
+         (sum_fiberwise_of_maps_to hmaps (fun p=>(1:ℝ)/p)).symm
+       _  ≤  ∑m∈Q.image σ,C*w m := by
+         apply sum_le_sum
+         intro m hm
+         apply hfibre
+         intro p hp
+         exact ⟨(mem_filter.mp (mem_filter.mp hp).1).2,(mem_filter.mp hp).2⟩
+       _ = C*∑m∈Q.image σ,g m := by
+         rw [mul_sum]
+         apply sum_congr rfl
+         intro m hm
+         obtain ⟨p,hp,rfl⟩ := mem_image.mp hm
+         have hh : ∃q,P q ∧ σ q=σ p := ⟨p,(mem_filter.mp hp).2,rfl⟩
+         simp only [g,if_pos hh]
+       _  ≤  C*∑'n,g n := mul_le_mul_of_nonneg_left (hs.sum_le_tsum _ (fun n _=>hnon n)) hC
+
+end PrimitiveHarmonic
+
+namespace FranelPrimitiveHarmonic
+open OMA.S_oeis_a242169
+open OMA.R_oeis_a242169_R1_H2_R1
+open Finset
+open scoped Classical
+
+theorem not_summable_primitive_indices (r:ℕ) (hr:r=5∨r=7) :
+    ¬ Summable (fun n:ℕ => if ∃p:ℕ,p.Prime ∧ p%8=r ∧ p ∣ franel n ∧
+      (∀k < n,¬p ∣ franel k) then (1:ℝ)/Real.log (2*n+1) else 0) := by
+  classical
+  let first (p : ℕ) : ℕ :=
+    if h : ∃n,p ∣ franel n then Nat.find h else 0
+  have first_spec {p:ℕ} (h:∃n,p  ∣  franel n) :
+      p  ∣  franel (first p) ∧ ∀k < first p,¬p  ∣  franel k := by
+    simp only [first,dif_pos h]
+    exact ⟨Nat.find_spec h,fun k hk=>Nat.find_min h hk⟩
+
+  have first_properties {p r:ℕ} (hp:p.Prime) (hr:r=5∨r=7) (hres:p%8=r) :
+      1 < first p ∧ 2*first p < p ∧ p  ∣  franel (first p) := by
+    have hc:p%8=5∨p%8=7 := by omega
+    have hocc : ∃n,p  ∣  franel n := ⟨(p-1)/2,FranelFrequency.central_divisor p hp hc⟩
+    obtain ⟨hd,hmin⟩ := first_spec hocc
+    have hm:1 < first p := by
+      by_contra hh
+      have he:first p=0∨first p=1 := by omega
+      rcases he with he|he
+      · rw [he] at hd
+        have hf:franel 0=1 := by norm_num [franel,Finset.sum_range_succ]
+        rw [hf] at hd
+        have := Nat.le_of_dvd (by decide : 0 < 1) hd
+        omega
+      · rw [he] at hd
+        have hf:franel 1=2 := by norm_num [franel,Finset.sum_range_succ]
+        rw [hf] at hd
+        have := Nat.le_of_dvd (by decide : 0 < 2) hd
+        omega
+    exact ⟨hm,FranelLocal.primitive_prime_gt_twice hm hp hd hmin,hd⟩
+
+  have not_summable_first (r:ℕ) (hr:r=5∨r=7) :
+      ¬ Summable (fun n:ℕ => if ∃p:ℕ,p.Prime ∧ p%8=r ∧ first p=n
+        then (1:ℝ)/Real.log (2*n+1) else 0) := by
+    classical
+    have hclass : ¬ Summable (fun p:ℕ => if p.Prime ∧ p%8=r then (1:ℝ)/p else 0) := by
+      have hunit:IsUnit (r:ZMod 8) := by rcases hr with rfl|rfl  <;> decide
+      have h := PrimesHarmonic.not_summable_residue (q:=8) (r:ZMod 8) hunit
+      have he (p:ℕ) : (p:ZMod 8)=(r:ZMod 8) ↔ p%8=r := by
+        have hlt:r < 8 := by omega
+        simpa only [Nat.ModEq,Nat.mod_eq_of_lt hlt] using ZMod.natCast_eq_natCast_iff p r 8
+      simpa only [he] using h
+    have hw (n:ℕ) : 0 ≤ (1:ℝ)/Real.log (2*n+1) :=
+      div_nonneg (by norm_num) (Real.log_nonneg (by
+        nlinarith [show (0:ℝ) ≤ n from Nat.cast_nonneg n]))
+    have hC : 0 ≤ Real.log (8:ℝ) := Real.log_nonneg (by norm_num)
+    have h := PrimitiveHarmonic.not_summable_image
+      (fun p=>p.Prime ∧ p%8=r) first (fun n=>(1:ℝ)/Real.log (2*n+1)) (Real.log 8)
+      hC hw hclass
+    have hbound : ∀ (T : Finset ℕ) (m : ℕ),
+        (∀p∈T,(p.Prime ∧ p%8=r) ∧ first p=m) →
+        (∑p∈T,(1:ℝ)/p) ≤ Real.log 8*((1:ℝ)/Real.log (2*m+1)) := by
+      intro T m hT
+      by_cases hem:T=∅
+      · subst T
+        simp only [sum_empty]
+        exact mul_nonneg hC (hw m)
+      obtain ⟨p,hp⟩ := Finset.nonempty_iff_ne_empty.mpr hem
+      have hpm := hT p hp
+      have hm := (first_properties hpm.1.1 hr hpm.1.2).1
+      rw [hpm.2] at hm
+      have hbound : franel m ≤ 8^m := by
+        have hh:=FranelSize.upper_bound m
+        nlinarith [Nat.zero_le (m*franel m)]
+      have hh := PrimitiveHarmonic.fibre_bound T m (franel m) (by omega)
+        (FranelPrimitiveFrequency.franel_pos m) (fun p hp=>(hT p hp).1.1)
+        (fun p hp=>by
+          have H:=first_properties (hT p hp).1.1 hr (hT p hp).1.2
+          simpa only [(hT p hp).2] using H.2.2)
+        (fun p hp=>by
+          have H:=first_properties (hT p hp).1.1 hr (hT p hp).1.2
+          simpa only [(hT p hp).2] using H.2.1) hbound
+      simpa only [div_eq_mul_inv,one_mul] using hh
+    intro hsum
+    apply h hbound
+    simpa only [and_assoc] using hsum
+  have he (n:ℕ) : (∃p:ℕ,p.Prime ∧ p%8=r ∧ first p=n) ↔
+      (∃p:ℕ,p.Prime ∧ p%8=r ∧ p ∣ franel n ∧ ∀k < n,¬p ∣ franel k) := by
+    constructor
+    · rintro ⟨p,hp,hres,rfl⟩
+      have hocc : ∃n,p ∣ franel n :=
+        ⟨(p-1)/2,FranelFrequency.central_divisor p hp (by omega)⟩
+      obtain ⟨hd,hmin⟩ := first_spec hocc
+      exact ⟨p,hp,hres,hd,hmin⟩
+    · rintro ⟨p,hp,hres,hd,hmin⟩
+      obtain ⟨hfirst,hfirstmin⟩ := first_spec (show ∃n,p ∣ franel n from ⟨n,hd⟩)
+      have hn : first p=n := by
+        apply le_antisymm
+        · by_contra h
+          exact hfirstmin n (by omega) hd
+        · by_contra h
+          exact hmin (first p) (by omega) hfirst
+      exact ⟨p,hp,hres,hn⟩
+  intro hs
+  apply not_summable_first r hr
+  simpa only [he] using hs
+
+end FranelPrimitiveHarmonic
