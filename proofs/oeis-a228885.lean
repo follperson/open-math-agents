@@ -4,8 +4,9 @@ import OMAStatements.S_oeis_a228885
 # Determinant and rational rank of the coprime-sum matrix
 
 Zhi-Wei Sun and Ridouane Oudra proposed the determinant formula. @Volkopat
-formalized the first proof by Fourier analysis. The permutation-sign lemma
-below is retained from that proof. The CRT proof, rank-one calculation at a
+formalized the first proof by Fourier analysis. The negation-permutation strategy
+follows that proof; its sign is computed using Mathlib’s involution fixed-point theorem.
+The CRT proof, rank-one calculation at a
 prime and rational rank formula are by @follperson with OpenAI Codex.
 
 The Chinese remainder theorem turns the matrix at coprime moduli into a
@@ -235,101 +236,45 @@ end CoprimeCRT
 namespace CoprimeCRT
 open Matrix
 
-private def negPerm (n : ℕ) : Equiv.Perm (Fin n) where
-  toFun i := ⟨(n - i.val) % n, Nat.mod_lt _ (Nat.pos_of_ne_zero (by rintro rfl; exact Fin.elim0 i))⟩
-  invFun i := ⟨(n - i.val) % n, Nat.mod_lt _ (Nat.pos_of_ne_zero (by rintro rfl; exact Fin.elim0 i))⟩
-  left_inv i := by
-    apply Fin.ext
-    dsimp
-    by_cases h0 : i.val = 0
-    · simp [h0]
-    · have h1 : n - i.val < n := by omega
-      rw [Nat.mod_eq_of_lt h1, Nat.sub_sub_self (le_of_lt i.isLt), Nat.mod_eq_of_lt i.isLt]
-  right_inv i := by
-    apply Fin.ext
-    dsimp
-    by_cases h0 : i.val = 0
-    · simp [h0]
-    · have h1 : n - i.val < n := by omega
-      rw [Nat.mod_eq_of_lt h1, Nat.sub_sub_self (le_of_lt i.isLt), Nat.mod_eq_of_lt i.isLt]
+private def negPerm (n : ℕ) [NeZero n] : Equiv.Perm (Fin n) := Equiv.neg (Fin n)
 
-private lemma sign_negPerm (n : ℕ) (hn : 1 ≤ n) :
-    (Equiv.Perm.sign (negPerm n) : ℤ) = (-1 : ℤ) ^ ((n - 1) / 2) := by
-  -- Express `negPerm n` as the product of swaps `Equiv.swap ⟨k, _⟩ ⟨n - k, _⟩` for `k ∈ range ((n - 1) / 2)` (with `k+1`)!
-  set m := (n - 1) / 2
-  let sw : ℕ → Equiv.Perm (Fin n) := fun k =>
-    if h : k + 1 < n ∧ n - (k + 1) < n then
-      Equiv.swap ⟨k + 1, h.1⟩ ⟨n - (k + 1), h.2⟩
-    else 1
-  have hprod_apply : ∀ t ≤ m, ∀ i : Fin n,
-      ((List.range t).map sw).prod i =
-        if 1 ≤ i.val ∧ i.val ≤ t ∨ n - t ≤ i.val then negPerm n i else i := by
-    intro t
-    induction t with
-    | zero =>
-      intro _ i
-      simp only [List.range_zero, List.map_nil, List.prod_nil, Equiv.Perm.coe_one, id_eq]
-      have hcond : ¬ (1 ≤ i.val ∧ i.val ≤ 0 ∨ n - 0 ≤ i.val) := by omega
-      rw [if_neg hcond]
-    | succ t iht =>
-      intro htm i
-      rw [List.range_succ, List.map_append, List.map_singleton, List.prod_append, List.prod_singleton,
-        Equiv.Perm.coe_mul, Function.comp_apply]
-      have hlt1 : t + 1 < n := by omega
-      have hlt2 : n - (t + 1) < n := by omega
-      have hsw : sw t = Equiv.swap ⟨t + 1, hlt1⟩ ⟨n - (t + 1), hlt2⟩ := by
-        dsimp [sw]; rw [dif_pos ⟨hlt1, hlt2⟩]
-      rw [hsw]
-      have hne : (⟨t + 1, hlt1⟩ : Fin n) ≠ ⟨n - (t + 1), hlt2⟩ := by
-        intro h; have := congr_arg Fin.val h; dsimp at this; omega
-      by_cases hi1 : i = ⟨t + 1, hlt1⟩
-      · subst hi1
-        rw [Equiv.swap_apply_left, iht (by omega)]
-        dsimp only
-        have hnot : ¬ (1 ≤ n - (t + 1) ∧ n - (t + 1) ≤ t ∨ n - t ≤ n - (t + 1)) := by omega
-        rw [if_neg hnot, if_pos (Or.inl ⟨by omega, le_rfl⟩)]
-        apply Fin.ext; dsimp [negPerm]; rw [Nat.mod_eq_of_lt (by omega)]
-      · by_cases hi2 : i = ⟨n - (t + 1), hlt2⟩
-        · subst hi2
-          rw [Equiv.swap_apply_right, iht (by omega)]
-          have hnot : ¬ (1 ≤ t + 1 ∧ t + 1 ≤ t ∨ n - t ≤ t + 1) := by omega
-          have hyes : 1 ≤ n - (t + 1) ∧ n - (t + 1) ≤ t + 1 ∨ n - (t + 1) ≤ n - (t + 1) := Or.inr le_rfl
-          rw [if_neg hnot, if_pos hyes]
-          apply Fin.ext; dsimp [negPerm]
-          rw [Nat.sub_sub_self (by omega), Nat.mod_eq_of_lt hlt1]
-        · rw [Equiv.swap_apply_of_ne_of_ne hi1 hi2, iht (by omega)]
-          have hval1 : i.val ≠ t + 1 := fun h => hi1 (Fin.ext h)
-          have hval2 : i.val ≠ n - (t + 1) := fun h => hi2 (Fin.ext h)
-          have hiff : (1 ≤ i.val ∧ i.val ≤ t ∨ n - t ≤ i.val) ↔
-              (1 ≤ i.val ∧ i.val ≤ t + 1 ∨ n - (t + 1) ≤ i.val) := by omega
-          exact if_congr hiff rfl rfl
-  have hperm_eq : negPerm n = ((List.range m).map sw).prod := by
-    ext i
-    rw [hprod_apply m le_rfl i]
-    by_cases hc : 1 ≤ i.val ∧ i.val ≤ m ∨ n - m ≤ i.val
-    · rw [if_pos hc]
-    · rw [if_neg hc]
-      -- The only remaining elements are `i = 0` or (when `n` even) `i = n / 2`, both fixed by `negPerm n`!
-      have hfix : i.val = 0 ∨ 2 * i.val = n := by omega
-      rcases hfix with h0 | hhalf
-      · dsimp [negPerm]; simp [h0]
-      · dsimp [negPerm]
-        have : n - i.val = i.val := by omega
-        rw [this, Nat.mod_eq_of_lt i.isLt]
-  rw [hperm_eq, map_list_prod]
-  have hlist : (((List.range m).map sw).map Equiv.Perm.sign) = List.replicate m (-1 : ℤˣ) := by
-    rw [List.map_map]
-    refine List.ext_getElem ?_ (fun j hj1 hj2 => ?_)
-    · simp
-    · simp only [List.getElem_map, List.getElem_range, Function.comp_apply, List.getElem_replicate]
-      have hlt1 : j + 1 < n := by simp at hj1; omega
-      have hlt2 : n - (j + 1) < n := by omega
-      have hsw : sw j = Equiv.swap ⟨j + 1, hlt1⟩ ⟨n - (j + 1), hlt2⟩ := by
-        dsimp [sw]; rw [dif_pos ⟨hlt1, hlt2⟩]
-      rw [hsw, Equiv.Perm.sign_swap]
-      intro h; have := congr_arg Fin.val h; dsimp at this; simp at hj1; omega
-  rw [hlist, List.prod_replicate]
-  simp
+private lemma sign_negPerm (p : ℕ) [NeZero p] (hp : p.Prime) :
+    (Equiv.Perm.sign (negPerm p) : ℤ) = (-1 : ℤ) ^ ((p - 1) / 2) := by
+  classical
+  rcases hp.eq_two_or_odd' with rfl | ⟨t,ht⟩
+  · have he : negPerm 2 = 1 := by
+      apply Equiv.ext
+      intro i
+      fin_cases i <;> rfl
+    rw [he]
+    norm_num
+  let : NeZero p := ⟨hp.ne_zero⟩
+  have hfix (i : Fin p) : negPerm p i = i ↔ i=0 := by
+    constructor
+    · intro h
+      apply Fin.ext
+      have hv := congrArg Fin.val h
+      change (p-i.val)%p=i.val at hv
+      by_cases hi : i.val=0
+      · exact hi
+      rw [Nat.mod_eq_of_lt (by omega : p-i.val<p)] at hv
+      omega
+    · rintro rfl
+      apply Fin.ext
+      simp [negPerm]
+  have hcard : Fintype.card (Function.fixedPoints (negPerm p)) = 1 := by
+    apply Fintype.card_eq_one_iff.mpr
+    refine ⟨⟨0, (hfix 0).mpr rfl⟩, ?_⟩
+    intro i
+    exact Subtype.ext ((hfix i.val).mp i.property)
+  have hinv : (negPerm p)^2=1 := by
+    apply Equiv.ext
+    intro i
+    change negPerm p (negPerm p i) = i
+    exact neg_neg i
+  have h := Equiv.Perm.sign_of_pow_two_eq_one hinv
+  rw [Fintype.card_fin, hcard] at h
+  simpa using congrArg (fun u : ℤˣ => (u : ℤ)) h
 
 
 private def offDiag (n : ℕ) : Matrix (Fin n) (Fin n) ℤ :=
@@ -367,10 +312,7 @@ theorem D_prime (p : ℕ) (hp : p.Prime) :
   let : Fact p.Prime := ⟨hp⟩
   let M := (residueMatrix p).submatrix (ZMod.finEquiv p) (ZMod.finEquiv p)
   have hneg (i : Fin p) : ZMod.finEquiv p (negPerm p i) = -(ZMod.finEquiv p i) := by
-    rw [finEquiv_apply, finEquiv_apply]
-    change (((p-i.val)%p : ℕ):ZMod p) = -(i.val:ZMod p)
-    rw [ZMod.natCast_mod, Nat.cast_sub (le_of_lt i.isLt)]
-    simp
+    exact map_neg (ZMod.finEquiv p) i
   have hm : M.submatrix (negPerm p) id = offDiag p := by
     ext i j
     change (if IsUnit (ZMod.finEquiv p (negPerm p i)+ZMod.finEquiv p j) then (1:ℤ) else 0) =
@@ -385,7 +327,7 @@ theorem D_prime (p : ℕ) (hp : p.Prime) :
         linear_combination -hh
       simp [hn,hij]
   have hh := Matrix.det_permute (negPerm p) M
-  rw [hm,det_offDiag,sign_negPerm p hp.one_le] at hh
+  rw [hm,det_offDiag,sign_negPerm p hp] at hh
   have hmD : M.det = D p := Matrix.det_submatrix_equiv_self _ _
   rw [hmD] at hh
   push_cast at hh
