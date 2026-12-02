@@ -4,8 +4,9 @@ import OMAStatements.S_oeis_a228885
 # Determinant and rational rank of the coprime-sum matrix
 
 Zhi-Wei Sun and Ridouane Oudra proposed the determinant formula. @Volkopat
-formalized the first proof by Fourier analysis. The permutation-sign lemma
-below is retained from that proof. The CRT proof, rank-one calculation at a
+formalized the first proof by Fourier analysis. The negation-permutation strategy
+follows that proof; its sign is now computed by the involution fixed-point formula.
+The CRT proof, rank-one calculation at a
 prime and rational rank formula are by @follperson with OpenAI Codex.
 
 The Chinese remainder theorem turns the matrix at coprime moduli into a
@@ -36,17 +37,22 @@ lemma sourceEquiv_apply (n : ℕ) [NeZero n] (i : Fin n) :
     sourceEquiv n i = (i.val + 1 : ZMod n) := by
   simp [sourceEquiv, finEquiv_apply]
 
+lemma source_matrix_map (R : Type*) [CommRing R] (n : ℕ) [NeZero n] :
+    (OMA.S_oeis_a228885.coprimeMatrix n).map (Int.castRingHom R) =
+      ((residueMatrix n).map (Int.castRingHom R)).submatrix (sourceEquiv n) (sourceEquiv n) := by
+  classical
+  ext i j
+  simp only [Matrix.map_apply, OMA.S_oeis_a228885.coprimeMatrix, Matrix.of_apply,
+    Matrix.submatrix_apply, residueMatrix, sourceEquiv_apply]
+  have he : (i.val : ZMod n)+1+((j.val : ZMod n)+1) =
+      (((i.val+1)+(j.val+1) : ℕ) : ZMod n) := by push_cast; rfl
+  simp only [he, ZMod.isUnit_iff_coprime]
+
 theorem det_source (n : ℕ) [NeZero n] :
     (OMA.S_oeis_a228885.coprimeMatrix n).det = D n := by
-  classical
-  have hm : OMA.S_oeis_a228885.coprimeMatrix n =
-      (residueMatrix n).submatrix (sourceEquiv n) (sourceEquiv n) := by
-    ext i j
-    simp only [OMA.S_oeis_a228885.coprimeMatrix, Matrix.of_apply,
-      Matrix.submatrix_apply, residueMatrix, sourceEquiv_apply]
-    have he : (i.val : ZMod n)+1+((j.val : ZMod n)+1) =
-        (((i.val+1)+(j.val+1) : ℕ) : ZMod n) := by push_cast; rfl
-    simp only [he, ZMod.isUnit_iff_coprime]
+  have hm := source_matrix_map ℤ n
+  change OMA.S_oeis_a228885.coprimeMatrix n =
+    (residueMatrix n).submatrix (sourceEquiv n) (sourceEquiv n) at hm
   rw [hm]
   exact Matrix.det_submatrix_equiv_self (sourceEquiv n) (residueMatrix n)
 
@@ -194,142 +200,51 @@ lemma coprime_mod_sum (r i j : ℕ) :
     simp only [ZMod.natCast_mod]
   rw [he]
 
-theorem matrix_radical {n : ℕ} (hn : 0 < n) :
-    rationalMatrix n = (rationalMatrix (radical n)).submatrix
-      (fun i : Fin n => (⟨i.val % radical n, Nat.mod_lt _ (Nat.radical_pos n)⟩ : Fin (radical n)))
-      (fun i : Fin n => (⟨i.val % radical n, Nat.mod_lt _ (Nat.radical_pos n)⟩ : Fin (radical n))) := by
-  ext i j
-  simp only [rationalMatrix, Matrix.map_apply, coprimeMatrix, Matrix.of_apply,
-    Matrix.submatrix_apply]
-  simp only [coprime_radical hn.ne', coprime_mod_sum (radical n) i.val j.val]
-
-theorem radical_restriction {n : ℕ} (hn : 0 < n) :
-    rationalMatrix (radical n) = (rationalMatrix n).submatrix
-      (Fin.castLE (Nat.radical_le_self_iff.mpr hn.ne'))
-      (Fin.castLE (Nat.radical_le_self_iff.mpr hn.ne')) := by
-  ext i j
-  simp only [rationalMatrix, Matrix.map_apply, coprimeMatrix, Matrix.of_apply,
-    Matrix.submatrix_apply, Fin.val_castLE]
-  simp only [coprime_radical hn.ne']
-
-theorem rank_reduce_radical {n : ℕ} (hn : 0 < n) :
-    (rationalMatrix n).rank = (rationalMatrix (radical n)).rank := by
-  apply le_antisymm
-  · rw [matrix_radical hn]
-    exact Matrix.rank_submatrix_le _ _ _
-  · rw [radical_restriction hn]
-    exact Matrix.rank_submatrix_le _ _ _
-
-theorem rank_eq_radical {n : ℕ} (hn : 0 < n)
-    (hd : (coprimeMatrix (radical n)).det ≠ 0) :
-    (rationalMatrix n).rank = radical n := by
-  rw [rank_reduce_radical hn]
-  have hQ : (rationalMatrix (radical n)).det ≠ 0 := by
-    change ((coprimeMatrix (radical n)).map (fun x : ℤ => (x : ℚ))).det ≠ 0
-    rw [← Int.cast_det]
-    exact_mod_cast hd
-  simpa using Matrix.rank_of_det_ne_zero hQ
 
 end CoprimeCRT
 
 namespace CoprimeCRT
 open Matrix
 
-private def negPerm (n : ℕ) : Equiv.Perm (Fin n) where
-  toFun i := ⟨(n - i.val) % n, Nat.mod_lt _ (Nat.pos_of_ne_zero (by rintro rfl; exact Fin.elim0 i))⟩
-  invFun i := ⟨(n - i.val) % n, Nat.mod_lt _ (Nat.pos_of_ne_zero (by rintro rfl; exact Fin.elim0 i))⟩
-  left_inv i := by
-    apply Fin.ext
-    dsimp
-    by_cases h0 : i.val = 0
-    · simp [h0]
-    · have h1 : n - i.val < n := by omega
-      rw [Nat.mod_eq_of_lt h1, Nat.sub_sub_self (le_of_lt i.isLt), Nat.mod_eq_of_lt i.isLt]
-  right_inv i := by
-    apply Fin.ext
-    dsimp
-    by_cases h0 : i.val = 0
-    · simp [h0]
-    · have h1 : n - i.val < n := by omega
-      rw [Nat.mod_eq_of_lt h1, Nat.sub_sub_self (le_of_lt i.isLt), Nat.mod_eq_of_lt i.isLt]
+private def negPerm (n : ℕ) [NeZero n] : Equiv.Perm (Fin n) := Equiv.neg (Fin n)
 
-private lemma sign_negPerm (n : ℕ) (hn : 1 ≤ n) :
-    (Equiv.Perm.sign (negPerm n) : ℤ) = (-1 : ℤ) ^ ((n - 1) / 2) := by
-  -- Express `negPerm n` as the product of swaps `Equiv.swap ⟨k, _⟩ ⟨n - k, _⟩` for `k ∈ range ((n - 1) / 2)` (with `k+1`)!
-  set m := (n - 1) / 2
-  let sw : ℕ → Equiv.Perm (Fin n) := fun k =>
-    if h : k + 1 < n ∧ n - (k + 1) < n then
-      Equiv.swap ⟨k + 1, h.1⟩ ⟨n - (k + 1), h.2⟩
-    else 1
-  have hprod_apply : ∀ t ≤ m, ∀ i : Fin n,
-      ((List.range t).map sw).prod i =
-        if 1 ≤ i.val ∧ i.val ≤ t ∨ n - t ≤ i.val then negPerm n i else i := by
-    intro t
-    induction t with
-    | zero =>
-      intro _ i
-      simp only [List.range_zero, List.map_nil, List.prod_nil, Equiv.Perm.coe_one, id_eq]
-      have hcond : ¬ (1 ≤ i.val ∧ i.val ≤ 0 ∨ n - 0 ≤ i.val) := by omega
-      rw [if_neg hcond]
-    | succ t iht =>
-      intro htm i
-      rw [List.range_succ, List.map_append, List.map_singleton, List.prod_append, List.prod_singleton,
-        Equiv.Perm.coe_mul, Function.comp_apply]
-      have hlt1 : t + 1 < n := by omega
-      have hlt2 : n - (t + 1) < n := by omega
-      have hsw : sw t = Equiv.swap ⟨t + 1, hlt1⟩ ⟨n - (t + 1), hlt2⟩ := by
-        dsimp [sw]; rw [dif_pos ⟨hlt1, hlt2⟩]
-      rw [hsw]
-      have hne : (⟨t + 1, hlt1⟩ : Fin n) ≠ ⟨n - (t + 1), hlt2⟩ := by
-        intro h; have := congr_arg Fin.val h; dsimp at this; omega
-      by_cases hi1 : i = ⟨t + 1, hlt1⟩
-      · subst hi1
-        rw [Equiv.swap_apply_left, iht (by omega)]
-        dsimp only
-        have hnot : ¬ (1 ≤ n - (t + 1) ∧ n - (t + 1) ≤ t ∨ n - t ≤ n - (t + 1)) := by omega
-        rw [if_neg hnot, if_pos (Or.inl ⟨by omega, le_rfl⟩)]
-        apply Fin.ext; dsimp [negPerm]; rw [Nat.mod_eq_of_lt (by omega)]
-      · by_cases hi2 : i = ⟨n - (t + 1), hlt2⟩
-        · subst hi2
-          rw [Equiv.swap_apply_right, iht (by omega)]
-          have hnot : ¬ (1 ≤ t + 1 ∧ t + 1 ≤ t ∨ n - t ≤ t + 1) := by omega
-          have hyes : 1 ≤ n - (t + 1) ∧ n - (t + 1) ≤ t + 1 ∨ n - (t + 1) ≤ n - (t + 1) := Or.inr le_rfl
-          rw [if_neg hnot, if_pos hyes]
-          apply Fin.ext; dsimp [negPerm]
-          rw [Nat.sub_sub_self (by omega), Nat.mod_eq_of_lt hlt1]
-        · rw [Equiv.swap_apply_of_ne_of_ne hi1 hi2, iht (by omega)]
-          have hval1 : i.val ≠ t + 1 := fun h => hi1 (Fin.ext h)
-          have hval2 : i.val ≠ n - (t + 1) := fun h => hi2 (Fin.ext h)
-          have hiff : (1 ≤ i.val ∧ i.val ≤ t ∨ n - t ≤ i.val) ↔
-              (1 ≤ i.val ∧ i.val ≤ t + 1 ∨ n - (t + 1) ≤ i.val) := by omega
-          exact if_congr hiff rfl rfl
-  have hperm_eq : negPerm n = ((List.range m).map sw).prod := by
-    ext i
-    rw [hprod_apply m le_rfl i]
-    by_cases hc : 1 ≤ i.val ∧ i.val ≤ m ∨ n - m ≤ i.val
-    · rw [if_pos hc]
-    · rw [if_neg hc]
-      -- The only remaining elements are `i = 0` or (when `n` even) `i = n / 2`, both fixed by `negPerm n`!
-      have hfix : i.val = 0 ∨ 2 * i.val = n := by omega
-      rcases hfix with h0 | hhalf
-      · dsimp [negPerm]; simp [h0]
-      · dsimp [negPerm]
-        have : n - i.val = i.val := by omega
-        rw [this, Nat.mod_eq_of_lt i.isLt]
-  rw [hperm_eq, map_list_prod]
-  have hlist : (((List.range m).map sw).map Equiv.Perm.sign) = List.replicate m (-1 : ℤˣ) := by
-    rw [List.map_map]
-    refine List.ext_getElem ?_ (fun j hj1 hj2 => ?_)
-    · simp
-    · simp only [List.getElem_map, List.getElem_range, Function.comp_apply, List.getElem_replicate]
-      have hlt1 : j + 1 < n := by simp at hj1; omega
-      have hlt2 : n - (j + 1) < n := by omega
-      have hsw : sw j = Equiv.swap ⟨j + 1, hlt1⟩ ⟨n - (j + 1), hlt2⟩ := by
-        dsimp [sw]; rw [dif_pos ⟨hlt1, hlt2⟩]
-      rw [hsw, Equiv.Perm.sign_swap]
-      intro h; have := congr_arg Fin.val h; dsimp at this; simp at hj1; omega
-  rw [hlist, List.prod_replicate]
-  simp
+private lemma sign_negPerm (p : ℕ) [NeZero p] (hp : p.Prime) :
+    (Equiv.Perm.sign (negPerm p) : ℤ) = (-1 : ℤ) ^ ((p - 1) / 2) := by
+  classical
+  rcases hp.eq_two_or_odd' with rfl | ⟨t,ht⟩
+  · have he : negPerm 2 = 1 := by
+      apply Equiv.ext
+      intro i
+      fin_cases i <;> rfl
+    rw [he]
+    norm_num
+  let : NeZero p := ⟨hp.ne_zero⟩
+  have hfix (i : Fin p) : negPerm p i = i ↔ i=0 := by
+    constructor
+    · intro h
+      apply Fin.ext
+      have hv := congrArg Fin.val h
+      change (p-i.val)%p=i.val at hv
+      by_cases hi : i.val=0
+      · exact hi
+      rw [Nat.mod_eq_of_lt (by omega : p-i.val<p)] at hv
+      omega
+    · rintro rfl
+      apply Fin.ext
+      simp [negPerm]
+  have hcard : Fintype.card (Function.fixedPoints (negPerm p)) = 1 := by
+    apply Fintype.card_eq_one_iff.mpr
+    refine ⟨⟨0, (hfix 0).mpr rfl⟩, ?_⟩
+    intro i
+    exact Subtype.ext ((hfix i.val).mp i.property)
+  have hinv : (negPerm p)^2=1 := by
+    apply Equiv.ext
+    intro i
+    change negPerm p (negPerm p i) = i
+    exact neg_neg i
+  have h := Equiv.Perm.sign_of_pow_two_eq_one hinv
+  rw [Fintype.card_fin, hcard] at h
+  simpa using congrArg (fun u : ℤˣ => (u : ℤ)) h
 
 
 private def offDiag (n : ℕ) : Matrix (Fin n) (Fin n) ℤ :=
@@ -367,10 +282,7 @@ theorem D_prime (p : ℕ) (hp : p.Prime) :
   let : Fact p.Prime := ⟨hp⟩
   let M := (residueMatrix p).submatrix (ZMod.finEquiv p) (ZMod.finEquiv p)
   have hneg (i : Fin p) : ZMod.finEquiv p (negPerm p i) = -(ZMod.finEquiv p i) := by
-    rw [finEquiv_apply, finEquiv_apply]
-    change (((p-i.val)%p : ℕ):ZMod p) = -(i.val:ZMod p)
-    rw [ZMod.natCast_mod, Nat.cast_sub (le_of_lt i.isLt)]
-    simp
+    exact map_neg (ZMod.finEquiv p) i
   have hm : M.submatrix (negPerm p) id = offDiag p := by
     ext i j
     change (if IsUnit (ZMod.finEquiv p (negPerm p i)+ZMod.finEquiv p j) then (1:ℤ) else 0) =
@@ -385,7 +297,7 @@ theorem D_prime (p : ℕ) (hp : p.Prime) :
         linear_combination -hh
       simp [hn,hij]
   have hh := Matrix.det_permute (negPerm p) M
-  rw [hm,det_offDiag,sign_negPerm p hp.one_le] at hh
+  rw [hm,det_offDiag,sign_negPerm p hp] at hh
   have hmD : M.det = D p := Matrix.det_submatrix_equiv_self _ _
   rw [hmD] at hh
   push_cast at hh
@@ -462,14 +374,326 @@ theorem det_squarefree_of_local
       rw [D_mul hc, prime p hp, hmval, A_mul hp.pos hm hc, A_prime hp, sign_mul, mul_pow, mul_pow]
       ring
 
+end CoprimeCRT
+
+
+
+namespace CoprimeField
+
+/-- The all-ones matrix minus the identity has precisely the constant-vector kernel
+when the cardinality is one in the field, and otherwise has trivial kernel. -/
+theorem ker_ones_sub_identity {K ι : Type*} [Field K] [DecidableEq K] [Fintype ι] [DecidableEq ι]
+    [Nonempty ι] :
+    LinearMap.ker ((Matrix.of fun _ _ : ι => (1:K)) - (1 : Matrix ι ι K)).mulVecLin =
+      if (Fintype.card ι : K) = 1 then K ∙ (fun _ : ι => (1:K)) else ⊥ := by
+  classical
+  let M : Matrix ι ι K := (Matrix.of fun _ _ => 1) - 1
+  have heval (v : ι → K) (i : ι) : M.mulVec v i = (∑ j, v j) - v i := by
+    change (((Matrix.of fun _ _ : ι => (1:K)) - (1 : Matrix ι ι K)).mulVec v) i = _
+    rw [Matrix.sub_mulVec, Matrix.one_mulVec]
+    simp [Matrix.mulVec, dotProduct]
+  have hconst (v : ι → K) (hv : v ∈ LinearMap.ker M.mulVecLin) :
+      v = (fun _ => ∑ j, v j) := by
+    change M.mulVec v = 0 at hv
+    funext i
+    have hi := congrFun hv i
+    rw [heval] at hi
+    exact (sub_eq_zero.mp hi).symm
+  by_cases hcard : (Fintype.card ι : K) = 1
+  · rw [if_pos hcard]
+    ext v
+    constructor
+    · intro hv
+      rw [Submodule.mem_span_singleton]
+      refine ⟨∑ j, v j, ?_⟩
+      funext i
+      change (∑ j, v j)*1 = v i
+      simpa only [mul_one] using congrFun (hconst v hv).symm i
+    · rintro hv
+      obtain ⟨c, rfl⟩ := Submodule.mem_span_singleton.mp hv
+      change M.mulVec (c • fun _ : ι => (1:K)) = 0
+      funext i
+      rw [heval]
+      simp [hcard]
+  · rw [if_neg hcard]
+    ext v
+    simp only [Submodule.mem_bot]
+    constructor
+    · intro hv
+      have hc := hconst v hv
+      have hsum : (Fintype.card ι : K) * (∑ j, v j) = ∑ j, v j := by
+        conv_rhs => rw [hc]
+        simp
+      have hz : (∑ j, v j) = 0 := by
+        have hh : ((Fintype.card ι : K)-1) * (∑ j, v j) = 0 := by
+          linear_combination hsum
+        exact (mul_eq_zero.mp hh).resolve_left (sub_ne_zero.mpr hcard)
+      funext i
+      simpa only [hz, Pi.zero_apply] using congrFun hc i
+    · rintro rfl
+      exact (LinearMap.ker _).zero_mem
+
+/-- Field-uniform rank of the local all-ones-minus-identity factor. -/
+theorem rank_ones_sub_identity {K ι : Type*} [Field K] [DecidableEq K] [Fintype ι] [DecidableEq ι]
+    [Nonempty ι] :
+    ((Matrix.of fun _ _ : ι => (1:K)) - (1 : Matrix ι ι K)).rank =
+      if (Fintype.card ι : K) = 1 then Fintype.card ι - 1 else Fintype.card ι := by
+  have h := LinearMap.finrank_range_add_finrank_ker
+    ((Matrix.of fun _ _ : ι => (1:K)) - (1 : Matrix ι ι K)).mulVecLin
+  rw [ker_ones_sub_identity] at h
+  have hone : (fun _ : ι => (1:K)) ≠ 0 := by
+    intro heq
+    have hi := congrFun heq (Classical.choice (inferInstance : Nonempty ι))
+    exact one_ne_zero hi
+  simp only [Module.finrank_pi] at h
+  unfold Matrix.rank
+  split_ifs with hc
+  · rw [if_pos hc, finrank_span_singleton hone] at h
+    omega
+  · rw [if_neg hc, finrank_bot] at h
+    omega
+
+/-- The concrete local factor, with the characteristic obstruction written as `n-1=0`. -/
+theorem rank_ones_sub_identity_fin (K : Type*) [Field K] [DecidableEq K]
+    (n : ℕ) (hn : 0<n) :
+    ((Matrix.of fun _ _ : Fin n => (1:K)) - (1 : Matrix (Fin n) (Fin n) K)).rank =
+      if (n : K)-1 = 0 then n-1 else n := by
+  let : Nonempty (Fin n) := ⟨⟨0,hn⟩⟩
+  simpa only [Fintype.card_fin, sub_eq_zero] using
+    (rank_ones_sub_identity (K := K) (ι := Fin n))
+
+end CoprimeField
+
+
+
+/-! Rank multiplicativity for square Kronecker products, by rank normal form.
+The argument uses Mathlib's invertible row/column reduction, followed by counting
+nonzero entries of diagonal matrices. -/
+namespace CoprimeField
+open Matrix
+open scoped Kronecker
+
+private theorem rank_diagonal_kronecker {K m n : Type*} [Field K]
+    [Fintype m] [Fintype n] [DecidableEq m] [DecidableEq n]
+    (a : m → K) (b : n → K) :
+    ((diagonal a) ⊗ₖ (diagonal b)).rank = (diagonal a).rank * (diagonal b).rank := by
+  classical
+  rw [diagonal_kronecker_diagonal, rank_diagonal, rank_diagonal, rank_diagonal,
+    ← Fintype.card_prod]
+  apply Fintype.card_congr
+  exact
+    { toFun := fun x => (⟨x.val.1, (mul_ne_zero_iff.mp x.property).1⟩,
+        ⟨x.val.2, (mul_ne_zero_iff.mp x.property).2⟩)
+      invFun := fun x => ⟨(x.1.val, x.2.val), mul_ne_zero x.1.property x.2.property⟩
+      left_inv := fun _ => rfl
+      right_inv := fun _ => rfl }
+
+private theorem diagonal_normal_form {K m : Type*} [Field K]
+    [Fintype m] [DecidableEq m] (A : Matrix m m K) :
+    ∃ (V U : Matrix m m K) (a : m → K),
+      IsUnit V.det ∧ IsUnit U.det ∧ V * A * U = diagonal a := by
+  classical
+  obtain ⟨V, U, e, hV, hU, h⟩ := exists_rank_normal_form A
+  refine ⟨V, U, (fun i => Sum.elim (fun _ => (1 : K)) (fun _ => 0) (e i)),
+    (isUnit_iff_isUnit_det V).mp hV,
+    (isUnit_iff_isUnit_det U).mp hU, ?_⟩
+  simpa only [← diagonal_one, ← diagonal_zero, fromBlocks_diagonal,
+    submatrix_diagonal_equiv, Function.comp_def] using h
+
+/-- Rank of the Kronecker product of two square matrices over any field. -/
+theorem rank_kronecker {K m n : Type*} [Field K]
+    [Fintype m] [Fintype n] [DecidableEq m] [DecidableEq n]
+    (A : Matrix m m K) (B : Matrix n n K) :
+    (A ⊗ₖ B).rank = A.rank * B.rank := by
+  classical
+  obtain ⟨V, U, a, hV, hU, hA⟩ := diagonal_normal_form A
+  obtain ⟨W, Z, b, hW, hZ, hB⟩ := diagonal_normal_form B
+  have hleft : IsUnit (V ⊗ₖ W).det := by
+    rw [det_kronecker]
+    exact (hV.pow _).mul (hW.pow _)
+  have hright : IsUnit (U ⊗ₖ Z).det := by
+    rw [det_kronecker]
+    exact (hU.pow _).mul (hZ.pow _)
+  have hprod : (V ⊗ₖ W) * (A ⊗ₖ B) * (U ⊗ₖ Z) = diagonal a ⊗ₖ diagonal b := by
+    rw [← mul_kronecker_mul, ← mul_kronecker_mul, hA, hB]
+  have ha : (diagonal a).rank = A.rank := by
+    rw [← hA, rank_mul_eq_left_of_isUnit_det U _ hU,
+      rank_mul_eq_right_of_isUnit_det V _ hV]
+  have hb : (diagonal b).rank = B.rank := by
+    rw [← hB, rank_mul_eq_left_of_isUnit_det Z _ hZ,
+      rank_mul_eq_right_of_isUnit_det W _ hW]
+  calc
+    (A ⊗ₖ B).rank = ((V ⊗ₖ W) * (A ⊗ₖ B) * (U ⊗ₖ Z)).rank := by
+      rw [rank_mul_eq_left_of_isUnit_det _ _ hright,
+        rank_mul_eq_right_of_isUnit_det _ _ hleft]
+    _ = (diagonal a ⊗ₖ diagonal b).rank := congrArg Matrix.rank hprod
+    _ = A.rank * B.rank := by rw [rank_diagonal_kronecker, ha, hb]
+end CoprimeField
+
+
+/-! Field-uniform rank of the coprime-sum matrix. The exact rational rank
+statement is recovered below as a specialization of this result.
+Original determinant attribution: Zhi-Wei Sun, Ridouane Oudra, @Volkopat.
+Field-uniform extension: OpenAI Codex and @follperson. -/
+namespace CoprimeField
+open UniqueFactorizationMonoid OMA.S_oeis_a228885
+
+noncomputable def matrix (K : Type*) [Field K] (n : ℕ) : Matrix (Fin n) (Fin n) K :=
+  (coprimeMatrix n).map (Int.castRingHom K)
+
+noncomputable def residue (K : Type*) [Field K] (n : ℕ) [NeZero n] :
+    Matrix (ZMod n) (ZMod n) K :=
+  (CoprimeCRT.residueMatrix n).map (Int.castRingHom K)
+
+lemma rank_source (K : Type*) [Field K] (n : ℕ) [NeZero n] :
+    (matrix K n).rank = (residue K n).rank := by
+  classical
+  change ((coprimeMatrix n).map (Int.castRingHom K)).rank = _
+  rw [CoprimeCRT.source_matrix_map]
+  exact Matrix.rank_submatrix _ _ _
+
+lemma matrix_radical (K : Type*) [Field K] {n : ℕ} (hn : 0<n) :
+    matrix K n = (matrix K (radical n)).submatrix
+      (fun i : Fin n => (⟨i.val % radical n, Nat.mod_lt _ (Nat.radical_pos n)⟩ : Fin (radical n)))
+      (fun i : Fin n => (⟨i.val % radical n, Nat.mod_lt _ (Nat.radical_pos n)⟩ : Fin (radical n))) := by
+  ext i j
+  simp only [matrix, Matrix.map_apply, coprimeMatrix, Matrix.of_apply, Matrix.submatrix_apply]
+  simp only [CoprimeCRT.coprime_radical hn.ne', CoprimeCRT.coprime_mod_sum (radical n) i.val j.val]
+
+lemma radical_restriction (K : Type*) [Field K] {n : ℕ} (hn : 0<n) :
+    matrix K (radical n) = (matrix K n).submatrix
+      (Fin.castLE (Nat.radical_le_self_iff.mpr hn.ne'))
+      (Fin.castLE (Nat.radical_le_self_iff.mpr hn.ne')) := by
+  ext i j
+  simp only [matrix, Matrix.map_apply, coprimeMatrix, Matrix.of_apply,
+    Matrix.submatrix_apply, Fin.val_castLE]
+  simp only [CoprimeCRT.coprime_radical hn.ne']
+
+theorem rank_reduce_radical (K : Type*) [Field K] {n : ℕ} (hn : 0<n) :
+    (matrix K n).rank = (matrix K (radical n)).rank := by
+  apply le_antisymm
+  · rw [matrix_radical K hn]
+    exact Matrix.rank_submatrix_le _ _ _
+  · rw [radical_restriction K hn]
+    exact Matrix.rank_submatrix_le _ _ _
+
+lemma matrix_crt (K : Type*) [Field K] {a b : ℕ} [NeZero a] [NeZero b]
+    (hab : a.Coprime b) :
+    Matrix.reindex (ZMod.chineseRemainder hab).toEquiv (ZMod.chineseRemainder hab).toEquiv
+      (residue K (a*b)) = Matrix.kronecker (residue K a) (residue K b) := by
+  have h := congrArg (fun A => A.map (Int.castRingHom K)) (CoprimeCRT.matrix_crt hab)
+  ext i j
+  have hh := congrArg (fun A => A i j) h
+  simpa [residue, Matrix.reindex_apply, Matrix.submatrix_apply, Matrix.kronecker,
+    Matrix.kroneckerMap, Matrix.map_apply] using hh
+
+lemma rank_one (K : Type*) [Field K] : (matrix K 1).rank = 1 := by
+  have hm : matrix K 1 = 1 := by
+    ext i j
+    fin_cases i
+    fin_cases j
+    norm_num [matrix, coprimeMatrix, Matrix.one_apply]
+  rw [hm, Matrix.rank_one, Fintype.card_fin]
+
+lemma rank_prime (K : Type*) [Field K] [DecidableEq K] (p : ℕ) (hp : p.Prime) :
+    (matrix K p).rank = if (p:K)-1=0 then p-1 else p := by
+  classical
+  let : NeZero p := ⟨hp.ne_zero⟩
+  let : Fact p.Prime := ⟨hp⟩
+  rw [rank_source]
+  have hm : (residue K p).submatrix (Equiv.neg (ZMod p)) (Equiv.refl _) =
+      (Matrix.of fun _ _ : ZMod p => (1:K)) - 1 := by
+    ext i j
+    change (Int.castRingHom K) (if IsUnit (-i+j) then (1:ℤ) else 0) =
+      1 - if i=j then 1 else 0
+    by_cases hij : i=j
+    · subst j; simp
+    · have hne : -i+j ≠ 0 := by intro h; apply hij; linear_combination -h
+      simp [isUnit_iff_ne_zero, hne, hij]
+  have hr := Matrix.rank_submatrix (residue K p) (Equiv.neg (ZMod p)) (Equiv.refl _)
+  rw [hm] at hr
+  rw [← hr, rank_ones_sub_identity]
+  simp only [ZMod.card, sub_eq_zero]
+
+section
+variable (K : Type*) [Field K] [DecidableEq K]
+variable (hkr : ∀ (a b : ℕ) [NeZero a] [NeZero b],
+  (Matrix.kronecker (residue K a) (residue K b)).rank =
+    (residue K a).rank * (residue K b).rank)
+include hkr
+
+omit [DecidableEq K] in
+lemma rank_mul_of_kronecker {a b : ℕ} [NeZero a] [NeZero b] (hab : a.Coprime b) :
+    (matrix K (a*b)).rank = (matrix K a).rank * (matrix K b).rank := by
+  rw [rank_source]
+  have h := congrArg Matrix.rank (matrix_crt K hab)
+  rw [Matrix.rank_reindex] at h
+  rw [h, hkr, rank_source, rank_source]
+
+lemma rank_squarefree_of_kronecker (n : ℕ) (hn : 0<n) (hs : Squarefree n) :
+    (matrix K n).rank = ∏ p ∈ n.primeFactors, if (p:K)-1=0 then p-1 else p := by
+  induction n using Nat.strong_induction_on with
+  | h n ih =>
+    by_cases h1 : n=1
+    · subst n
+      simp only [rank_one, Nat.primeFactors_one, Finset.prod_empty]
+    obtain ⟨p,hp,hd⟩ := Nat.exists_prime_and_dvd h1
+    obtain ⟨m,rfl⟩ := hd
+    have hm : 0 < m := by nlinarith
+    let : NeZero p := ⟨hp.ne_zero⟩
+    let : NeZero m := ⟨hm.ne'⟩
+    have hc : p.Coprime m := hp.coprime_iff_not_dvd.mpr fun hpm =>
+      hp.not_isUnit (hs p (mul_dvd_mul_left p hpm))
+    have hmlt : m < p*m := lt_mul_of_one_lt_left hm hp.one_lt
+    rw [rank_mul_of_kronecker K hkr hc, rank_prime K p hp, ih m hmlt hm hs.of_mul_right,
+      Nat.primeFactors_mul hp.ne_zero hm.ne', Finset.prod_union hc.disjoint_primeFactors,
+      hp.primeFactors, Finset.prod_singleton]
+
+/-- Exact rank over an arbitrary field, reduced to the local rank-one obstruction. -/
+theorem rank_formula_of_kronecker (n : ℕ) (hn : 0<n) :
+    (matrix K n).rank = ∏ p ∈ n.primeFactors, if (p:K)-1=0 then p-1 else p := by
+  rw [rank_reduce_radical K hn, rank_squarefree_of_kronecker K hkr (radical n)
+    (Nat.radical_pos n) squarefree_radical, Nat.primeFactors_radical]
+
+end
+/-- Over every field, each prime factor contributes its size, except when the
+field characteristic divides `p-1`, when it contributes one less. -/
+theorem rank_coprimeMatrix (K : Type*) [Field K] [DecidableEq K] (n : ℕ) (hn : 0<n) :
+    ((coprimeMatrix n).map (Int.castRingHom K)).rank =
+      ∏ p ∈ n.primeFactors, if (p:K)-1=0 then p-1 else p := by
+  apply rank_formula_of_kronecker K ?_ n hn
+  intro a b _ _
+  exact rank_kronecker _ _
+
+end CoprimeField
+
+
+
+
+/-- The original exact rational rank statement, now a specialization of the field formula. -/
+theorem CoprimeCRT.rational_rank {n : ℕ} (hn : 0<n) :
+    (CoprimeCRT.rationalMatrix n).rank = UniqueFactorizationMonoid.radical n := by
+  change ((OMA.S_oeis_a228885.coprimeMatrix n).map (Int.castRingHom ℚ)).rank = _
+  rw [CoprimeField.rank_coprimeMatrix ℚ n hn, Nat.radical_eq_prod_primeFactors]
+  apply Finset.prod_congr rfl
+  intro p hp
+  have hprime := Nat.prime_of_mem_primeFactors hp
+  have hp2 := hprime.two_le
+  have hne : (p : ℚ)-1 ≠ 0 := by
+    have hq : (2:ℚ) ≤ p := by exact_mod_cast hp2
+    linarith
+  exact if_neg hne
+
+namespace CoprimeCRT
+open OMA.S_oeis_a228885 UniqueFactorizationMonoid
+
+
 theorem finish (eval : ∀ n : ℕ, 0 < n → Squarefree n →
     (coprimeMatrix n).det = (-1:ℤ)^(n/2) * A n) :
     (∀ n : ℕ, 0 < n → (rationalMatrix n).rank = radical n) ∧
     type_of% @OMA.S_oeis_a228885.main := by
-  have rankAll (n : ℕ) (hn : 0 < n) : (rationalMatrix n).rank = radical n := by
-    apply rank_eq_radical hn
-    rw [eval _ (Nat.radical_pos n) squarefree_radical]
-    exact mul_ne_zero (pow_ne_zero _ (by decide)) (pos_A (Nat.radical_pos n)).ne'
+  have rankAll (n : ℕ) (hn : 0 < n) : (rationalMatrix n).rank = radical n :=
+    rational_rank hn
   refine ⟨rankAll,?_⟩
   intro n hn
   by_cases hs : Squarefree n
@@ -490,10 +714,7 @@ theorem finish (eval : ∀ n : ℕ, 0 < n → Squarefree n →
 
 end CoprimeCRT
 
-/-- The rational rank is the product of the distinct prime factors of the modulus. -/
-theorem CoprimeCRT.rational_rank {n : ℕ} (hn : 0 < n) :
-    (CoprimeCRT.rationalMatrix n).rank = UniqueFactorizationMonoid.radical n :=
-  (CoprimeCRT.finish (CoprimeCRT.det_squarefree_of_local CoprimeCRT.D_one CoprimeCRT.D_prime)).1 n hn
+
 
 theorem OMA.solution : type_of% @OMA.S_oeis_a228885.main :=
   (CoprimeCRT.finish (CoprimeCRT.det_squarefree_of_local CoprimeCRT.D_one CoprimeCRT.D_prime)).2
