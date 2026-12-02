@@ -1,4 +1,5 @@
 import OMAReductions.R_oeis_a242169_R1
+import Mathlib
 
 /-!
 # Testing the small prime factors of a Franel number
@@ -451,3 +452,287 @@ theorem size_criterion : OMA.R_oeis_a242169_R1.H2 ↔ H2 :=
   ⟨large_prime_forces_bound, main local_support⟩
 
 end OMA.R_oeis_a242169_R1_H2_R1
+
+/-! The digit count and its natural-density consequence specialize Lucas’s theorem.
+The middle-index divisibility is the forward implication of Corollary 2.5 of
+Frazer Jarvis and Helena Verrill. The Lean derivations are by @follperson
+and OpenAI Codex. -/
+
+
+/-! Digit counts derived from the proved Franel Lucas congruence.
+Sun proposed the original conjecture; @azmiozgen formalized it, @julianibarz
+supplied the parent reduction, and Jarvis–Verrill supplied the reflection
+argument. This counting extension uses the existing Lucas proof with credit.
+-/
+namespace FranelDigitCount
+open Finset
+open OMA.S_oeis_a242169
+open OMA.R_oeis_a242169_R1_H2_R1
+
+/-- Transferable digit-product counting lemma, requiring no primality. -/
+theorem count_digits (P : ℕ → Prop) [DecidablePred P] (p : ℕ)
+    (hzero : P 0)
+    (hdigit : ∀ a r, r < p → (P (p*a+r) ↔ P a ∧ P r)) (k : ℕ) :
+    ((range (p^k)).filter P).card = ((range p).filter P).card ^ k := by
+  have step (m : ℕ) : ((range (p*m)).filter P).card =
+      ((range m).filter P).card * ((range p).filter P).card := by
+    have hi (a r : ℕ) (hr : r < p) :
+        (if P (p*a+r) then (1:ℕ) else 0) =
+          (if P a then 1 else 0) * (if P r then 1 else 0) := by
+      simp only [hdigit a r hr]
+      by_cases ha : P a <;> by_cases hb : P r <;> simp [ha,hb]
+    calc
+      _ = ∑ n ∈ range (p*m), if P n then (1:ℕ) else 0 := by simp
+      _ = ∑ a ∈ range m, ∑ r ∈ range p,
+          (if P a then 1 else 0) * (if P r then 1 else 0) := by
+        rw [FranelLocal.sum_blocks]
+        apply sum_congr rfl
+        intro a ha
+        apply sum_congr rfl
+        intro r hr
+        exact hi a r (mem_range.mp hr)
+      _ = _ := by simp_rw [← mul_sum]; rw [← sum_mul]; simp
+  induction k with
+  | zero => simp [Finset.filter_singleton, hzero]
+  | succ k ih => rw [pow_succ, Nat.mul_comm (p^k) p, step, ih, pow_succ]
+
+/-- Exact count of nonzero Franel residues below a prime power. -/
+theorem franel_count {p : ℕ} (hp : p.Prime) (k : ℕ) :
+    ((range (p^k)).filter (fun n => ¬p ∣ franel n)).card =
+      ((range p).filter (fun r => ¬p ∣ franel r)).card ^ k := by
+  apply count_digits
+  · simpa [franel] using hp.not_dvd_one
+  · intro a r hr
+    have hl := FranelLocal.franel_lucas hp a r hr
+    have hd : p ∣ franel (p*a+r) ↔ p ∣ franel a * franel r :=
+      hl.dvd_iff (dvd_refl p)
+    rw [hd, hp.dvd_mul, not_or]
+
+end FranelDigitCount
+
+namespace FranelDigitCount
+open Finset OMA.S_oeis_a242169
+
+theorem five_digit (r : Fin 5) : 5 ∣ franel r.val ↔ r.val = 2 := by
+  fin_cases r <;> decide +kernel
+
+theorem seven_digit (r : Fin 7) : 7 ∣ franel r.val ↔ r.val = 3 := by
+  fin_cases r <;> decide +kernel
+
+theorem five_count (k : ℕ) :
+    ((range (5^k)).filter (fun n => ¬5 ∣ franel n)).card = 4^k := by
+  have h : ((range 5).filter (fun n => ¬5 ∣ franel n)).card = 4 := by decide +kernel
+  simpa only [h] using franel_count (p:=5) (by decide) k
+
+theorem seven_count (k : ℕ) :
+    ((range (7^k)).filter (fun n => ¬7 ∣ franel n)).card = 6^k := by
+  have h : ((range 7).filter (fun n => ¬7 ∣ franel n)).card = 6 := by decide +kernel
+  simpa only [h] using franel_count (p:=7) (by decide) k
+end FranelDigitCount
+
+
+/-! Endpoint Franel congruence from Pascal's identity and prime-row divisibility.
+This extends the existing Sun/@azmiozgen/@julianibarz reduction and its proved
+Lucas/reflection lemmas; the endpoint argument is independent of reflection.
+-/
+namespace FranelEdge
+open Finset OMA.S_oeis_a242169
+
+lemma choose_pred (p : ℕ) (hp : p.Prime) (k : ℕ) (hk : k < p) :
+    ((p-1).choose k : ZMod p) = (-1)^k := by
+  have aux : ∀ k, k < p → ((p-1).choose k : ZMod p) = (-1)^k := by
+    intro k
+    induction k with
+    | zero => intro hk; simp
+    | succ k ih =>
+      intro hk
+      have hi := ih (by omega)
+      have hd := hp.dvd_choose_self (by omega : k+1 ≠ 0) hk
+      have hz : (p.choose (k+1) : ZMod p) = 0 := (ZMod.natCast_eq_zero_iff _ _).mpr hd
+      have he := congrArg (fun n : ℕ => (n : ZMod p)) (Nat.choose_succ_succ (p-1) k)
+      simp only [Nat.succ_eq_add_one, Nat.sub_add_cancel hp.one_le] at he
+      push_cast at he
+      rw [hz, hi] at he
+      rw [pow_succ]
+      linear_combination -he
+  exact aux k hk
+
+/-- The last base-p digit always has Franel residue one at an odd prime. -/
+theorem endpoint_cast {p : ℕ} (hp : p.Prime) (ho : Odd p) :
+    (franel (p-1) : ZMod p) = 1 := by
+  have hc (k : ℕ) (hk : k < p) : (((p-1).choose k : ZMod p)^3) = (-1)^k := by
+    rw [choose_pred p hp k hk]
+    have hs : ((-1:ZMod p)^k)^2 = 1 := by rw [← pow_mul, Nat.mul_comm, pow_mul]; norm_num
+    calc (((-1:ZMod p)^k)^3) = (((-1:ZMod p)^k)^2)*((-1)^k) := by ring
+         _ = (-1)^k := by rw [hs,one_mul]
+  unfold franel
+  rw [Nat.sub_add_cancel hp.one_le]
+  push_cast
+  calc
+    (∑ k ∈ range p, ((p-1).choose k : ZMod p)^3) = ∑ k ∈ range p, (-1:ZMod p)^k := by
+      apply sum_congr rfl
+      intro k hk
+      exact hc k (mem_range.mp hk)
+    _ = 1 := by
+      rw [← Fin.sum_univ_eq_sum_range, Fin.sum_neg_one_pow]
+      simp [(Nat.not_even_iff_odd.mpr ho)]
+
+theorem endpoint {p : ℕ} (hp : p.Prime) (ho : Odd p) :
+    Nat.ModEq p (franel (p-1)) 1 := by
+  exact (ZMod.natCast_eq_natCast_iff _ _ p).mp (by simpa using endpoint_cast hp ho)
+
+end FranelEdge
+
+
+open Filter Finset
+open scoped Topology
+namespace FranelFrequency
+
+/-- If a monotone count grows by a factor b<p along powers of p, it has density zero. -/
+theorem geometric_count_density (C : ℕ → ℕ) (hmono : Monotone C) (p b : ℕ)
+    (hp : 1<p) (hb : b<p) (hcount : ∀ k : ℕ, C (p^k)=b^k) :
+    Tendsto (fun N : ℕ => (C N : ℝ)/N) atTop (𝓝 0) := by
+  have hlog : Tendsto (Nat.log p) atTop atTop := by
+    refine tendsto_atTop.mpr fun k => ?_
+    filter_upwards [eventually_ge_atTop (p^k)] with N hN
+    exact Nat.le_log_of_pow_le hp hN
+  have hr : 0≤(b:ℝ)/p := by positivity
+  have hpR : 0<(p:ℝ) := by exact_mod_cast (by omega : 0<p)
+  have hr1 : (b:ℝ)/p<1 := (div_lt_one hpR).mpr (by exact_mod_cast hb)
+  have hlim := (tendsto_pow_atTop_nhds_zero_of_lt_one hr hr1).comp hlog
+  have hu : Tendsto (fun N : ℕ => (b:ℝ)*((b:ℝ)/p)^(Nat.log p N)) atTop (𝓝 0) := by
+    simpa using (tendsto_const_nhds (x:=(b:ℝ))).mul hlim
+  apply squeeze_zero' _ _ hu
+  · exact Eventually.of_forall fun n => by positivity
+  · filter_upwards [eventually_ge_atTop 1] with N hN
+    let k := Nat.log p N
+    have hlo : p^k ≤ N := Nat.pow_log_le_self p (by omega)
+    have hhi : N<p^(k+1) := (Nat.log_lt_iff_lt_pow hp (by omega)).mp (Nat.lt_succ_self k)
+    have hnum : C N≤b^(k+1) := (hmono hhi.le).trans_eq (hcount (k+1))
+    calc
+      (C N : ℝ)/N ≤ (b:ℝ)^(k+1)/(p:ℝ)^k :=
+        div_le_div₀ (by positivity) (by exact_mod_cast hnum) (by positivity) (by exact_mod_cast hlo)
+      _ = (b:ℝ)*((b:ℝ)/p)^k := by rw [div_pow,pow_succ]; ring
+
+open OMA.S_oeis_a242169
+open OMA.R_oeis_a242169_R1_H2_R1.FranelLocal
+
+theorem divisor_occurs_iff_digit (p : ℕ) (hp : p.Prime) :
+    (∃ n, p ∣ franel n) ↔ ∃ r<p, p ∣ franel r := by
+  constructor
+  · rintro ⟨n,hn⟩
+    induction n using Nat.strong_induction_on with
+    | h n ih =>
+      by_cases h : n<p
+      · exact ⟨n,h,hn⟩
+      · rcases smaller_divisor hp (by omega : p≤n) hn with ⟨m,hm,hdiv⟩
+        exact ih m hm hdiv
+  · rintro ⟨r,_,hr⟩
+    exact ⟨r,hr⟩
+end FranelFrequency
+
+
+open Filter Finset
+open scoped Topology
+namespace FranelFrequency
+open OMA.S_oeis_a242169 OMA.R_oeis_a242169_R1_H2_R1.FranelLocal
+
+/-- Divisibility at an arbitrary index is decided by its base-p digits. -/
+theorem prime_dvd_iff_bad_digit (p n : ℕ) (hp : p.Prime) :
+    p ∣ franel n ↔ ∃ r ∈ Nat.digits p n, p ∣ franel r := by
+  induction n using Nat.strong_induction_on with
+  | h n ih =>
+    by_cases h0 : n=0
+    · subst n
+      simp [franel,hp.not_dvd_one]
+    have hn : 0<n := Nat.pos_of_ne_zero h0
+    rw [Nat.digits_of_two_le_of_pos hp.two_le hn]
+    have hl := franel_lucas hp (n/p) (n%p) (Nat.mod_lt _ hp.pos)
+    rw [Nat.div_add_mod] at hl
+    rw [hl.dvd_iff (dvd_refl p),hp.dvd_mul,ih (n/p) (Nat.div_lt_self hn hp.one_lt)]
+    simp only [List.mem_cons]
+    constructor
+    · rintro (⟨r,hr,hd⟩ | hd)
+      · exact ⟨r,Or.inr hr,hd⟩
+      · exact ⟨_,Or.inl rfl,hd⟩
+    · rintro ⟨r,hr,hd⟩
+      rcases hr with rfl | hr
+      · exact Or.inr hd
+      · exact Or.inl ⟨r,hr,hd⟩
+
+/-- For a prime that divides even one Franel number, almost every Franel number
+is divisible by that prime. -/
+theorem density_one_of_occurs (p : ℕ) (hp : p.Prime) (h : ∃ n, p ∣ franel n) :
+    Tendsto (fun N : ℕ => (((range N).filter (fun n => p ∣ franel n)).card : ℝ)/N)
+      atTop (𝓝 1) := by
+  let B (N : ℕ) := ((range N).filter (fun n => ¬p ∣ franel n)).card
+  obtain ⟨r,hr,hdiv⟩ := (divisor_occurs_iff_digit p hp).mp h
+  have hb : B p < p := by
+    have hsub : (range p).filter (fun n => ¬p ∣ franel n) ⊂ range p := by
+      apply Finset.ssubset_iff_subset_ne.mpr
+      refine ⟨filter_subset _ _,?_⟩
+      intro he
+      have hm : r ∈ (range p).filter (fun n => ¬p ∣ franel n) := he.symm ▸ mem_range.mpr hr
+      exact (mem_filter.mp hm).2 hdiv
+    simpa [B] using Finset.card_lt_card hsub
+  have mono : Monotone B := fun a b hab => card_le_card (filter_subset_filter _ (range_mono hab))
+  have hz := geometric_count_density B mono p (B p) hp.one_lt hb (FranelDigitCount.franel_count hp)
+  have hlim : Tendsto (fun N : ℕ => 1-(B N:ℝ)/N) atTop (𝓝 1) := by
+    simpa using (tendsto_const_nhds (x:=(1:ℝ))).sub hz
+  apply Tendsto.congr' _ hlim
+  filter_upwards [eventually_ge_atTop 1] with N hN
+  have partition := (range N).card_filter_add_card_filter_not (fun n => p ∣ franel n)
+  rw [card_range] at partition
+  have hr : (((range N).filter (fun n => p ∣ franel n)).card : ℝ) + (B N : ℝ)=N := by
+    exact_mod_cast partition
+  field_simp
+  linarith
+
+end FranelFrequency
+
+namespace FranelFrequency
+
+/-- The Euler factor in the reflected recurrence at the middle digit. -/
+theorem neg_eight_half (p : ℕ) (hp : p.Prime) (hc : p%8=5 ∨ p%8=7) :
+    (-8 : ZMod p)^((p-1)/2) = -1 := by
+  let : Fact p.Prime := ⟨hp⟩
+  have h2 : p≠2 := by omega
+  have hsym : legendreSym p (-2) = -1 := by
+    rw [legendreSym.at_neg_two h2,ZMod.χ₈'_nat_eq_if_mod_eight]
+    split_ifs <;> omega
+  have euler := legendreSym.eq_pow p (-2)
+  rw [hsym] at euler
+  have hneg : (-2:ZMod p)^(p/2) = -1 := by simpa using euler.symm
+  have hhalf : (p-1)/2=p/2 := by omega
+  rw [hhalf,show (-8:ZMod p)=(-2)^3 by norm_num,←pow_mul,Nat.mul_comm 3,pow_mul,hneg]
+  norm_num
+end FranelFrequency
+
+
+open Filter Finset
+open scoped Topology
+namespace FranelFrequency
+open OMA.S_oeis_a242169 OMA.R_oeis_a242169_R1_H2_R1.FranelLocal
+
+/-- The middle digit is a zero Franel residue at every prime congruent to 5 or 7 modulo 8. -/
+theorem central_divisor (p : ℕ) (hp : p.Prime) (hc : p%8=5 ∨ p%8=7) :
+    p ∣ franel ((p-1)/2) := by
+  let : Fact p.Prime := ⟨hp⟩
+  have ho : Odd p := hp.odd_of_ne_two (by omega)
+  have hs := reflection_from_recurrence recurrence p ((p-1)/2) (by omega)
+  have hm : p-1-(p-1)/2=(p-1)/2 := by omega
+  rw [FranelEdge.endpoint_cast hp ho,one_mul,hm,neg_eight_half p hp hc,neg_one_mul] at hs
+  apply (ZMod.natCast_eq_zero_iff _ _).mp
+  have h2 : (2:ZMod p) ≠ 0 := by
+    intro h
+    have hd : p ∣ 2 := (ZMod.natCast_eq_zero_iff 2 p).mp h
+    have := Nat.le_of_dvd (by decide : 0<2) hd
+    omega
+  apply (mul_eq_zero.mp _).resolve_left h2
+  linear_combination hs
+
+theorem density_one_five_or_seven (p : ℕ) (hp : p.Prime) (hc : p%8=5 ∨ p%8=7) :
+    Tendsto (fun N : ℕ => (((range N).filter (fun n => p ∣ franel n)).card : ℝ)/N)
+      atTop (𝓝 1) :=
+  density_one_of_occurs p hp ⟨_,central_divisor p hp hc⟩
+end FranelFrequency
