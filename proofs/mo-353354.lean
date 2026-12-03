@@ -11,6 +11,11 @@ https://mathoverflow.net/q/353354
 Take d=2b, m=b², n=4m and γ=1/b for every integer b≥2. The parameter n γ⁴ d
 equals 8/b. The proof gives φ ≥ 1/4 for every b in this family.
 
+In fact there is no finite uniform upper bound. Taking d=2s², n=4s⁵ and
+γ=1/s² gives φ ≥ s/4 while n γ⁴ d = 8/s. The theorem
+GaussianRoot.unbounded_at_small_parameter gives arbitrarily large φ for
+any positive parameter cutoff and any minimum dimension.
+
 Write P for the signed row product averaged over the signs and Q for the
 likelihood ratio of the common-sign Gaussian shift, both relative to the
 standard Gaussian density. Divide the sample rows into groups A, B, C, D
@@ -1064,38 +1069,6 @@ theorem phi_ratio {n d : ℕ} (g : ℝ) :
   simp only [Real.exp_neg, div_eq_mul_inv, mul_inv_rev, inv_inv]
   ring
 
-theorem refute_with_sequence
-    (h : ∀ b : ℕ, 2 ≤ b →
-      (1/4 : ℝ) ≤ |phi (1/(b:ℝ)) (2*b) (4*(b^2))|) :
-    ¬ (type_of% @OMA.S_mo_353354.main) := by
-  intro hc
-  obtain ⟨δ, hd, D, hD⟩ := hc (1/8) (by norm_num)
-  obtain ⟨B, hB⟩ := exists_nat_gt (8/δ)
-  let b := max 2 (max D B)
-  have htwo : 2 ≤ b := le_max_left _ _
-  have hDsmall : D ≤ b := (le_max_left D B).trans (le_max_right _ _)
-  have hBsmall : B ≤ b := (le_max_right D B).trans (le_max_right _ _)
-  have hbr : (2 : ℝ) ≤ b := by exact_mod_cast htwo
-  have hbpos : (0 : ℝ) < b := by linarith
-  have hgpos : 0 < 1/(b:ℝ) := by positivity
-  have hlarge : 8/δ < (b:ℝ) := hB.trans_le (by exact_mod_cast hBsmall)
-  have hparam : (4*(b^2) : ℕ) * (1/(b:ℝ))^4 * (2*b : ℕ) < δ := by
-    have he : (4*(b^2) : ℕ) * (1/(b:ℝ))^4 * (2*b : ℕ) = 8/(b:ℝ) := by
-      push_cast
-      field_simp
-      norm_num
-    rw [he]
-    exact (div_lt_iff₀ hbpos).2 (by linarith [(div_lt_iff₀ hd).1 hlarge])
-  have hbound : (1/(b:ℝ))^2 * (2*b : ℕ) ≤ 1 := by
-    push_cast
-    field_simp
-    nlinarith
-  have hbn : 0 < b := by omega
-  have small := hD (2*b) (4*(b^2)) (1/(b:ℝ)) (by omega)
-    (Nat.mul_pos (by decide) (pow_pos hbn _)) hgpos
-    ((div_le_iff₀ hbpos).2 (by linarith)) hbound hparam
-  linarith [h b htwo]
-
 end
 end GaussianRoot
 end
@@ -1176,72 +1149,6 @@ theorem integrable_numerator {n d : ℕ} (g : ℝ) :
       _ ≤ (gaussianDensity x * rademacherMean g x^2) / c :=
         div_le_div_of_nonneg_left hpos hc hcq
       _ = _ := by ring
-end
-end GaussianRoot
-end
-
-section
-open GaussianRows GaussianBlocks GaussianMixture OMA.S_mo_353354 MeasureTheory
-open scoped BigOperators
-namespace GaussianRoot
-noncomputable section
-
-/-- The density of the square is bounded below using any linear test against
-the signed product and the positive Gaussian mixture. -/
-theorem bound_by_test {α : Type*} [MeasurableSpace α] (μ : Measure α)
-    (h p q F : α → ℝ) (hh : ∀ x, 0 ≤ h x) (hq : ∀ x, 0 < q x)
-    (hn : Integrable (fun x => h x * p x ^ 2 / q x) μ)
-    (ep : Evaluates μ (fun x => h x*p x) F (5/4))
-    (eq : Evaluates μ (fun x => h x*q x) (fun x => F x ^ 2) (5/4)) :
-    (1/4 : ℝ) ≤ -1 + ∫ x, h x * p x ^ 2 / q x ∂μ := by
-  have hle (x : α) :
-      2 * (h x*p x*F x) - h x*q x*F x^2 ≤ h x*p x^2 / q x := by
-    apply (le_div_iff₀ (hq x)).2
-    nlinarith [mul_nonneg (hh x) (sq_nonneg (p x-q x*F x))]
-  have hI := integral_mono ((ep.integrable.const_mul 2).sub eq.integrable) hn hle
-  simp only [Pi.sub_apply] at hI
-  rw [integral_sub (ep.integrable.const_mul 2) eq.integrable, integral_const_mul,
-      ep.integral, eq.integral] at hI
-  linarith
-
-theorem quarter_for_b (b : ℕ) (hb : 2 ≤ b)
-    (hQ : ∀ g (x : Samples b (b^2)), gaussianDensity x * ratio g x =
-      (∑ z : Signs (2*b), prodWeight (shift g z) x) / Fintype.card (Signs (2*b))) :
-    (1/4 : ℝ) ≤ phi (1/(b:ℝ)) (2*b) (4*(b^2)) := by
-  let g := 1/(b:ℝ)
-  let m := b^2
-  let c := (b:ℝ)^2/8
-  let μ := baseMeasure (Fin (4*m)) (Fin (2*b))
-  let F (x : Samples b m) := 1 - c * test x
-  have hb' : 0 < b := by omega
-  have hbr : (b:ℝ) ≠ 0 := by exact_mod_cast hb'.ne'
-  have hm : 0 < m := pow_pos hb' _
-  have P := eval_signed_one (n:=4*m) (d:=2*b) g
-  have PT := eval_signed_test (b:=b) hm g
-  have Q := eval_average μ _ _ _ _ (hQ g) (fun z => eval_weight_one (m:=m) (shift g z))
-  have QT := eval_average μ _ _ _ _ (hQ g) (fun z =>
-    eval_weight_test_zero (m:=m) (shift g z) (eval_weight_term_zero (shift g z)))
-  have QT2 := eval_average μ _ _ _ _ (hQ g) (fun z =>
-    eval_weight_test_second (b:=b) hm (shift g z) g (shift_sq g z))
-  have eP : Evaluates μ (fun x => gaussianDensity x * rademacherMean g x) F (5/4) := by
-    apply (P.sub (PT.const_mul c)).congr (fun _ => rfl)
-    dsimp [c,g]
-    field_simp
-    ring
-  have eQ : Evaluates μ (fun x => gaussianDensity x * ratio g x) (fun x => F x ^ 2) (5/4) := by
-    apply ((Q.sub (QT.const_mul (2*c))).add (QT2.const_mul (c^2))).congr
-    · intro x
-      dsimp [F]
-      ring
-    · dsimp [c,g,m]
-      push_cast
-      field_simp
-      ring
-  change (1/4 : ℝ) ≤ phi g (2*b) (4*m)
-  rw [phi_ratio]
-  exact bound_by_test μ gaussianDensity (rademacherMean g) (ratio g) F base_nonneg
-    (ratio_pos g) (integrable_numerator g) eP eQ
-
 end
 end GaussianRoot
 end
@@ -1390,8 +1297,111 @@ theorem gaussian_cosh_mixture {n d : ℕ} (g : ℝ) (X : OMA.S_mo_353354.Sample 
 end OMA.MO353354.Variational
 end
 
+section
+open GaussianRows GaussianBlocks GaussianMixture OMA.S_mo_353354 MeasureTheory
+open scoped BigOperators
+namespace GaussianRoot
+noncomputable section
+
+theorem lower_from_moments {b m : ℕ} (hm : 0 < m) (g c : ℝ) :
+    4*c*(b:ℝ)^2*g^4 - c^2*(4/(m:ℝ)*(b:ℝ)^2*(g^2+(m:ℝ)⁻¹)^2) ≤
+      phi g (2*b) (4*m) := by
+  let μ := baseMeasure (Fin (4*m)) (Fin (2*b))
+  let F (x : Samples b m) := 1 - c * test x
+  let P (x : Samples b m) := gaussianDensity x * rademacherMean g x
+  let Q (x : Samples b m) := gaussianDensity x * ratio g x
+  have mix (x : Samples b m) : Q x =
+      (∑ z : Signs (2*b), prodWeight (shift g z) x) / Fintype.card (Signs (2*b)) :=
+    OMA.MO353354.Variational.gaussian_cosh_mixture g x
+  have p1 := eval_signed_one (n:=4*m) (d:=2*b) g
+  have pt := eval_signed_test (b:=b) hm g
+  have q1 := eval_average μ _ Q _ _ mix (fun z => eval_weight_one (m:=m) (shift g z))
+  have qt := eval_average μ _ Q _ _ mix (fun z =>
+    eval_weight_test_zero (m:=m) (shift g z) (eval_weight_term_zero (shift g z)))
+  have qt2 := eval_average μ _ Q _ _ mix (fun z =>
+    eval_weight_test_second (b:=b) hm (shift g z) g (shift_sq g z))
+  have pF : Evaluates μ P F (1-c*(-2*(b:ℝ)^2*g^4)) := p1.sub (pt.const_mul c)
+  have qF : Evaluates μ Q (fun x => F x^2)
+      (1+c^2*(4/(m:ℝ)*(b:ℝ)^2*(g^2+(m:ℝ)⁻¹)^2)) := by
+    apply ((q1.sub (qt.const_mul (2*c))).add (qt2.const_mul (c^2))).congr
+    · intro x; dsimp [F]; ring
+    · ring
+  have hle (x : Samples b m) : 2*(P x*F x) - Q x*F x^2 ≤
+      gaussianDensity x * (rademacherMean g x)^2 / ratio g x := by
+    apply (le_div_iff₀ (ratio_pos g x)).2
+    unfold P Q
+    nlinarith [mul_nonneg (base_nonneg x) (sq_nonneg (rademacherMean g x - ratio g x * F x))]
+  have hI := integral_mono ((pF.integrable.const_mul 2).sub qF.integrable)
+    (integrable_numerator g) hle
+  simp only [Pi.sub_apply] at hI
+  rw [integral_sub (pF.integrable.const_mul 2) qF.integrable, integral_const_mul,
+    pF.integral, qF.integral] at hI
+  rw [phi_ratio]
+  dsimp [μ] at hI
+  linarith
+
+/-- The expectation diverges along the integer family d=2s², n=4s⁵, γ=1/s². -/
+theorem divergence_family (s : ℕ) (hs : 1 ≤ s) :
+    (s:ℝ) / 4 ≤ phi (1/(s:ℝ)^2) (2*s^2) (4*s^5) := by
+  have hsR : (1:ℝ) ≤ s := by exact_mod_cast hs
+  have hs0 : (0:ℝ) < s := by linarith
+  have hn : 0 < s^5 := pow_pos hs _
+  have h := lower_from_moments (b:=s^2) hn (1/(s:ℝ)^2) ((s:ℝ)^5/8)
+  push_cast at h
+  have he :
+      4 * ((s:ℝ)^5/8) * ((s:ℝ)^2)^2 * (1/(s:ℝ)^2)^4 -
+        ((s:ℝ)^5/8)^2 * (4/(s:ℝ)^5 * ((s:ℝ)^2)^2 * ((1/(s:ℝ)^2)^2 + ((s:ℝ)^5)⁻¹)^2)
+      = (s:ℝ)/2 - ((s:ℝ)+1)^2/(16*s) := by
+    field_simp
+    ring
+  rw [he] at h
+  apply le_trans _ h
+  field_simp
+  nlinarith [mul_nonneg (sub_nonneg.mpr hsR) (show 0 ≤ 3*(s:ℝ)+1 by positivity)]
+
+theorem fixed_quarter (b : ℕ) (hb : 2 ≤ b) :
+    (1/4 : ℝ) ≤ phi (1/(b:ℝ)) (2*b) (4*b^2) := by
+  have hb' : 0 < b := by omega
+  have hbr : (b:ℝ) ≠ 0 := by exact_mod_cast hb'.ne'
+  have h := lower_from_moments (b:=b) (pow_pos hb' 2) (1/(b:ℝ)) ((b:ℝ)^2/8)
+  push_cast at h
+  convert h using 1
+  field_simp
+  ring
+
+theorem unbounded_at_small_parameter (M δ : ℝ) (hδ : 0 < δ) (D : ℕ) :
+    ∃ (d n : ℕ) (g : ℝ), D ≤ d ∧ 0 < n ∧ 0 < g ∧ g ≤ 1 ∧ g^2*d ≤ 1 ∧
+      (n:ℝ)*g^4*d < δ ∧ M < phi g d n := by
+  obtain ⟨s, hs⟩ := exists_nat_gt (max (max (4*M) (8/δ)) (max (D:ℝ) 2))
+  have hM : 4*M < s := ((le_max_left _ _).trans (le_max_left _ _)).trans_lt hs
+  have hS : 8/δ < s := ((le_max_right _ _).trans (le_max_left _ _)).trans_lt hs
+  have hD : (D:ℝ) < s := ((le_max_left _ _).trans (le_max_right _ _)).trans_lt hs
+  have h2 : (2:ℝ) < s := ((le_max_right _ _).trans (le_max_right _ _)).trans_lt hs
+  have hnat : 2 < s := by exact_mod_cast h2
+  have hn : 0 < s := by omega
+  have hr : (0:ℝ) < s := by linarith
+  have hd : D < s := by exact_mod_cast hD
+  refine ⟨2*s^2,4*s^5,1/(s:ℝ)^2, ?_, by positivity, by positivity, ?_, ?_, ?_, ?_⟩
+  · nlinarith [Nat.zero_le ((s-1)^2)]
+  · apply (div_le_iff₀ (sq_pos_of_pos hr)).2
+    nlinarith
+  · push_cast
+    field_simp
+    nlinarith
+  · have he : ((4*s^5 : ℕ):ℝ) * (1/(s:ℝ)^2)^4 * (2*s^2 : ℕ) = 8/(s:ℝ) := by
+      push_cast
+      field_simp
+      norm_num
+    rw [he]
+    exact (div_lt_iff₀ hr).2 (by linarith [(div_lt_iff₀ hδ).1 hS])
+  · exact (show M < (s:ℝ)/4 by linarith).trans_le (divergence_family s (by omega))
+
+end
+end GaussianRoot
+end
+
 theorem OMA.disproof : ¬ (type_of% @OMA.S_mo_353354.main) := by
-  apply GaussianRoot.refute_with_sequence
-  intro b hb
-  exact (GaussianRoot.quarter_for_b b hb
-    (fun g x => OMA.MO353354.Variational.gaussian_cosh_mixture g x)).trans (le_abs_self _)
+  intro hc
+  obtain ⟨δ, hδ, D, hD⟩ := hc 1 zero_lt_one
+  obtain ⟨d,n,g,hd,hn,hg,hg1,hb,ht,hφ⟩ := GaussianRoot.unbounded_at_small_parameter 1 δ hδ D
+  exact (not_lt_of_ge (hφ.le.trans (le_abs_self _))) (hD d n g hd hn hg hg1 hb ht)
