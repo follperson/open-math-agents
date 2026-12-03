@@ -16,6 +16,13 @@ In fact there is no finite uniform upper bound. Taking d=2s², n=4s⁵ and
 GaussianRoot.unbounded_at_small_parameter gives arbitrarily large φ for
 any positive parameter cutoff and any minimum dimension.
 
+The same failure occurs when n = d, the regime highlighted by Fedja in the
+original discussion. For each fixed c in (0,1], put n=d=4m and γ²=c/(4m).
+Then nγ²=dγ²=c and nγ⁴d=c² exactly, while φ is at least m c⁴/(4(c+4)²).
+For an explicit family with vanishing parameters, take n=d=4s⁵ and γ=1/s³.
+Then dγ²=4/s and nγ⁴d=16/s² while φ is at least s.
+https://mathoverflow.net/questions/353354#comment889794_353354
+
 Write P for the signed row product averaged over the signs and Q for the
 likelihood ratio of the common-sign Gaussian shift, both relative to the
 standard Gaussian density. Divide the sample rows into groups A, B, C, D
@@ -37,6 +44,7 @@ formalized the original statement for Left to Solve in PR #177163.
 @follperson with OpenAI Codex (gpt-6.2-astra with gpt-6-luna collaborators)
 developed the four-group counterexample and formalized and verified this proof
 using Mathlib's Gaussian measure and finite product integration results.
+The same team optimized the test coefficient to handle equal sample size and dimension.
 https://mathoverflow.net/a/353655
 https://github.com/lefttosolve2/open-math-agents/pull/177163
 -/
@@ -1400,8 +1408,113 @@ end
 end GaussianRoot
 end
 
+open OMA.S_mo_353354
+
+namespace GaussianRoot
+noncomputable section
+
+/-- Optimized lower bound obtained by maximizing the moment inequality in `c`. -/
+theorem optimized_lower {b m : ℕ} (hm : 0 < m) (g : ℝ) :
+    (m:ℝ) * (b:ℝ)^2 * g^8 / (g^2 + (m:ℝ)⁻¹)^2 ≤
+      phi g (2*b) (4*m) := by
+  have hmR : 0 < (m:ℝ) := by exact_mod_cast hm
+  have hmne : (m:ℝ) ≠ 0 := ne_of_gt hmR
+  have hq : 0 < g^2 + (m:ℝ)⁻¹ := by positivity
+  have hqne : g^2 + (m:ℝ)⁻¹ ≠ 0 := ne_of_gt hq
+  let c : ℝ := (m:ℝ) * g^4 / (2 * (g^2 + (m:ℝ)⁻¹)^2)
+  have h := lower_from_moments (b:=b) hm g c
+  have he :
+      4*c*(b:ℝ)^2*g^4 -
+        c^2*(4/(m:ℝ)*(b:ℝ)^2*(g^2+(m:ℝ)⁻¹)^2) =
+        (m:ℝ)*(b:ℝ)^2*g^8/(g^2+(m:ℝ)⁻¹)^2 := by
+    dsimp [c]
+    field_simp [hmne, hqne]
+    ring
+  rw [he] at h
+  exact h
+
+/-- Along n = d = 4m and d γ² = c, the expectation grows at least linearly in m. -/
+theorem balanced_lower {m : ℕ} (hm : 0 < m) {g c : ℝ} (hc : 0 < c)
+    (hscale : g^2 = c/(4*(m:ℝ))) :
+    (m:ℝ)*c^4/(4*(c+4)^2) ≤ phi g (4*m) (4*m) := by
+  have h := optimized_lower (b := 2*m) hm g
+  have hm' : (0:ℝ) < m := by exact_mod_cast hm
+  have hs : (c/(4*(m:ℝ)) + (m:ℝ)⁻¹) ≠ 0 := by positivity
+  rw [show 2*(2*m)=4*m by omega, show g^8=(g^2)^4 by ring, hscale] at h
+  push_cast at h
+  convert h using 1
+  field_simp
+  ring
+
+/-- Every fixed scale c in (0,1] has arbitrarily large expectations with n = d and d γ² = c. -/
+theorem unbounded_on_balanced_level
+    {c : ℝ} (hc : 0 < c) (hc1 : c ≤ 1) (M : ℝ) (D : ℕ) :
+    ∃ (d : ℕ) (g : ℝ), D ≤ d ∧ 0 < d ∧ 0 < g ∧ g ≤ 1 ∧
+      (d:ℝ)*g^2 = c ∧ (d:ℝ)*g^4*d = c^2 ∧ M < phi g d d := by
+  obtain ⟨m, hm⟩ := exists_nat_gt (max (max (D:ℝ) 1) (M*(4*(c+4)^2)/c^4))
+  have hmD : (D:ℝ) < m := ((le_max_left _ _).trans (le_max_left _ _)).trans_lt hm
+  have hm1 : (1:ℝ) < m := ((le_max_right _ _).trans (le_max_left _ _)).trans_lt hm
+  have hM := (le_max_right _ _).trans_lt hm
+  have hmn : 0 < m := by exact_mod_cast (zero_lt_one.trans hm1)
+  have hmDn : D < m := by exact_mod_cast hmD
+  let g := Real.sqrt (c/(4*(m:ℝ)))
+  have hg : 0 < g := Real.sqrt_pos.2 (by positivity)
+  have hg2 : g^2 = c/(4*(m:ℝ)) := Real.sq_sqrt (by positivity)
+  have hscale : (4*(m:ℝ))*g^2 = c := by rw [hg2]; field_simp
+  refine ⟨4*m, g, by omega, by positivity, hg, ?_, ?_, ?_, ?_⟩
+  · have hle : c/(4*(m:ℝ)) ≤ 1 := (div_le_one (by positivity)).2 (by linarith)
+    nlinarith
+  · push_cast
+    exact hscale
+  · push_cast
+    rw [← hscale]
+    ring
+  · apply lt_of_lt_of_le _ (balanced_lower hmn hc hg2)
+    apply (lt_div_iff₀ (by positivity)).2
+    exact (div_lt_iff₀ (by positivity : 0 < c^4)).mp hM
+
+/-- An explicit diagonal family with both scale parameters tending to zero. -/
+theorem balanced_vanishing_scale
+    (s : ℕ) (hs : 1 ≤ s) :
+    (s:ℝ) ≤ phi (1/(s:ℝ)^3) (4*s^5) (4*s^5) := by
+  have hs' : (1:ℝ) ≤ s := by exact_mod_cast hs
+  have hpos : (0:ℝ) < s := by linarith
+  have hscale : (1/(s:ℝ)^3)^2 = (4/(s:ℝ))/(4*((s^5:ℕ):ℝ)) := by
+    push_cast
+    field_simp
+  apply le_trans _ (balanced_lower (m:=s^5) (pow_pos hs 5) (by positivity) hscale)
+  push_cast
+  field_simp
+  nlinarith [mul_nonneg (sub_nonneg.mpr hs') (show 0 ≤ (s:ℝ)+1 by positivity),
+    mul_nonneg (sub_nonneg.mpr hs') (show 0 ≤ (s:ℝ) by positivity)]
+
+/-- The parameters for the equal-row, equal-column family of the preceding theorem. -/
+theorem balanced_vanishing_parameters (s : ℕ) (hs : 1 ≤ s) :
+    ((4*s^5 : ℕ):ℝ) * (1/(s:ℝ)^3)^2 = 4/(s:ℝ) ∧
+    ((4*s^5 : ℕ):ℝ) * (1/(s:ℝ)^3)^4 * ((4*s^5 : ℕ):ℝ) = 16/(s:ℝ)^2 := by
+  have hs' : (0:ℝ) < s := by exact_mod_cast hs
+  push_cast
+  constructor
+  · field_simp
+  · field_simp
+    ring
+
+end
+end GaussianRoot
+
 theorem OMA.disproof : ¬ (type_of% @OMA.S_mo_353354.main) := by
-  intro hc
-  obtain ⟨δ, hδ, D, hD⟩ := hc 1 zero_lt_one
-  obtain ⟨d,n,g,hd,hn,hg,hg1,hb,ht,hφ⟩ := GaussianRoot.unbounded_at_small_parameter 1 δ hδ D
-  exact (not_lt_of_ge (hφ.le.trans (le_abs_self _))) (hD d n g hd hn hg hg1 hb ht)
+  intro h
+  obtain ⟨δ, hδ, D, hD⟩ := h 1 zero_lt_one
+  let c := min 1 (δ/2)
+  have hc : 0 < c := lt_min zero_lt_one (half_pos hδ)
+  have hc1 : c ≤ 1 := min_le_left _ _
+  have hsmall : c^2 < δ :=
+    calc
+      c^2 ≤ c := by nlinarith [mul_nonneg hc.le (sub_nonneg.mpr hc1)]
+      _ ≤ δ/2 := min_le_right _ _
+      _ < δ := half_lt_self hδ
+  obtain ⟨d,g,hd,hdpos,hg,hg1,hscale,hprod,hlarge⟩ :=
+    GaussianRoot.unbounded_on_balanced_level hc hc1 1 D
+  have hbound := hD d d g hd hdpos hg hg1 (by linarith only [hscale, hc1])
+    (hprod.trans_lt hsmall)
+  exact (not_lt_of_ge (hlarge.le.trans (le_abs_self _))) hbound
