@@ -2,7 +2,7 @@ import OMAReductions.R_oeis_a328416_R1
 import Mathlib
 
 /-!
-# Every multiplicity from 0 through 100 occurs in A328412
+# Every multiplicity from 0 through 100 occurs in A328416
 
 Credit: @follperson and Codex. The coordinating agent (gpt-6.2-astra) proved the
 classification of moduli, designed the paired certificates and assembled the proof.
@@ -580,12 +580,62 @@ lemma roots40 : fourthRoots (ZMod 40)ˣ ≠ 8 := by decide +kernel
 lemma roots48 : fourthRoots (ZMod 48)ˣ ≠ 8 := by decide +kernel
 lemma roots60 : fourthRoots (ZMod 60)ˣ ≠ 8 := by decide +kernel
 
+set_option maxRecDepth 4096 in
+private theorem totient16_divisor {m : ℕ} (hm : m.totient = 16) : m ∣ 8160 := by
+  apply (Nat.dvd_iff_prime_pow_dvd_dvd 8160 m).2
+  intro p n hp hpn
+  cases n with
+  | zero => simp
+  | succ k =>
+    have ht := Nat.totient_dvd_of_dvd hpn
+    rw [Nat.totient_prime_pow hp (by omega : 0 < k + 1), hm] at ht
+    have hbound : p ^ k * (p - 1) ≤ 16 := Nat.le_of_dvd (by omega) ht
+    have hpminus : p - 1 ≤ p ^ k * (p - 1) := by
+      nlinarith [Nat.one_le_pow k p hp.pos]
+    have hpeq : p - 1 + 1 = p := Nat.sub_add_cancel (Nat.succ_le_iff.mpr hp.pos)
+    have hpbound : p ≤ 17 := by
+      have htmp : p - 1 + 1 ≤ 17 := Nat.add_le_add_right (hpminus.trans hbound) 1
+      simpa [hpeq] using htmp
+    have hkbound : k ≤ 4 := by
+      have hpow : 2 ^ k ≤ 16 := by
+        calc
+          2 ^ k ≤ p ^ k := Nat.pow_le_pow_left hp.two_le k
+          _ ≤ p ^ k * (p - 1) := by
+            simpa using Nat.mul_le_mul_left (p ^ k) (show 1 ≤ p - 1 by
+              have hpp := Nat.sub_le_sub_right hp.two_le 1
+              simpa using hpp)
+          _ ≤ 16 := hbound
+      have hlog := Nat.le_log_of_pow_le (by decide : 1 < 2) hpow
+      norm_num at hlog
+      exact hlog
+    have hpm : p - 1 ∣ 16 := by
+      have hd : p - 1 ∣ p ^ k * (p - 1) := ⟨p ^ k, by ring⟩
+      exact hd.trans ht
+    have hpClass : p = 2 ∨ p = 3 ∨ p = 5 ∨ p = 17 := by
+      interval_cases p
+      all_goals norm_num at hp
+      all_goals norm_num at hpm
+      all_goals norm_num
+    rcases hpClass with rfl | rfl | rfl | rfl
+    all_goals interval_cases k
+    all_goals norm_num at ht
+    all_goals norm_num
+set_option maxRecDepth 4096 in
 lemma candidates {m : ℕ} (h : m.totient = 16) (bound : m ≤ 512) :
     m = 17 ∨ m = 32 ∨ m = 34 ∨ m = 40 ∨ m = 48 ∨ m = 60 := by
-  have cert : ∀ m : Fin 513, m.val.totient = 16 →
-      m.val = 17 ∨ m.val = 32 ∨ m.val = 34 ∨ m.val = 40 ∨ m.val = 48 ∨ m.val = 60 := by
+  classical
+  let D : Finset ℕ := [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 16, 17, 20, 24, 30, 32, 34, 40, 48, 51, 60, 68, 80, 85, 96, 102, 120, 136, 160, 170, 204, 240, 255, 272, 340, 408, 480, 510].toFinset
+  have cert : ∀ x : {x : ℕ // x ∈ D},
+      x.val.totient = 16 →
+        x.val = 17 ∨ x.val = 32 ∨ x.val = 34 ∨
+          x.val = 40 ∨ x.val = 48 ∨ x.val = 60 := by
     decide +kernel
-  exact cert ⟨m,by omega⟩ h
+  have hdiv := totient16_divisor h
+  have hx : m ∈ D := by
+    interval_cases m
+    all_goals norm_num at hdiv
+    all_goals decide
+  exact cert ⟨m, hx⟩ h
 
 lemma solution_iff (bound : ∀ m : ℕ, 0 < m → m.totient = 16 → m ≤ 512) (m : ℕ) :
     (0 < m ∧ Nonempty ((ZMod m)ˣ ≃* Target)) ↔ m = 32 := by
@@ -732,6 +782,24 @@ lemma treeCheck_cons {word : ℕ → ℕ} {p : ℕ} {ps : List ℕ} {d e i : ℕ
       treeCheck word ps (p*d) e i = true ∧
       treeCheck word ps d (p*e) (i+2^ps.length) = true := by
   simp only [treeCheck, Bool.and_eq_true]
+
+/-- Bounded-size chunks of a depth-first tree check, for compact certificates. -/
+def treeCheckChunks (word : ℕ → ℕ) : ℕ → List ℕ → ℕ → ℕ → ℕ → List Bool
+  | 0, ps, d, e, i => [treeCheck word ps d e i]
+  | Nat.succ _, [], d, e, i => [treeCheck word [] d e i]
+  | Nat.succ n, p::ps, d, e, i =>
+      treeCheckChunks word n ps (p*d) e i ++
+      treeCheckChunks word n ps d (p*e) (i + 2^ps.length)
+
+theorem treeCheckChunks_all (word : ℕ → ℕ) (cuts : ℕ) (ps : List ℕ)
+    (d e i : ℕ) :
+    (treeCheckChunks word cuts ps d e i).all id = treeCheck word ps d e i := by
+  induction cuts generalizing ps d e i with
+  | zero => simp [treeCheckChunks]
+  | succ cuts ih =>
+      cases ps with
+      | nil => simp [treeCheckChunks, treeCheck]
+      | cons p ps => simp [treeCheckChunks, ih, treeCheck]
 
 /-- This lightweight specification mentions `splits` only inside an opaque proof theorem.
 The executable checker and output evaluator above never construct it. -/
@@ -961,7 +1029,10 @@ end UnitCounts
 
 namespace UnitCounts
 
-private theorem checks0_0 : treeCheck (wordAtPacked (treePackedData 0)) [] 13 1 0 = true := by decide +kernel
+private theorem checks0 :
+    (treeCheckChunks (wordAtPacked (treePackedData 0)) 0 [] 13 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found0 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 0 := by
   apply using_tree_certificate (p := 13) (ps := []) (single := 54) (word := wordAtPacked (treePackedData 0))
@@ -970,10 +1041,13 @@ private theorem found0 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks0_0
+  · simpa only [treeCheckChunks_all] using checks0
   · decide +kernel
 
-private theorem checks2_0 : treeCheck (wordAtPacked (treePackedData 2)) [29] 5 1 0 = true := by decide +kernel
+private theorem checks2 :
+    (treeCheckChunks (wordAtPacked (treePackedData 2)) 0 [29] 5 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found2 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 2 := by
   apply using_tree_certificate (p := 5) (ps := [29]) (single := 54) (word := wordAtPacked (treePackedData 2))
@@ -982,10 +1056,13 @@ private theorem found2 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks2_0
+  · simpa only [treeCheckChunks_all] using checks2
   · decide +kernel
 
-private theorem checks3_0 : treeCheck (wordAtPacked (treePackedData 3)) [] 5 1 0 = true := by decide +kernel
+private theorem checks3 :
+    (treeCheckChunks (wordAtPacked (treePackedData 3)) 0 [] 5 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found3 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 3 := by
   apply using_tree_certificate (p := 5) (ps := []) (single := 2) (word := wordAtPacked (treePackedData 3))
@@ -994,10 +1071,13 @@ private theorem found3 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks3_0
+  · simpa only [treeCheckChunks_all] using checks3
   · decide +kernel
 
-private theorem checks4_0 : treeCheck (wordAtPacked (treePackedData 4)) [] 3 1 0 = true := by decide +kernel
+private theorem checks4 :
+    (treeCheckChunks (wordAtPacked (treePackedData 4)) 0 [] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found4 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 4 := by
   apply using_tree_certificate (p := 3) (ps := []) (single := 3) (word := wordAtPacked (treePackedData 4))
@@ -1006,10 +1086,13 @@ private theorem found4 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks4_0
+  · simpa only [treeCheckChunks_all] using checks4
   · decide +kernel
 
-private theorem checks5_0 : treeCheck (wordAtPacked (treePackedData 5)) [5,41] 3 1 0 = true := by decide +kernel
+private theorem checks5 :
+    (treeCheckChunks (wordAtPacked (treePackedData 5)) 0 [5,41] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found5 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 5 := by
   apply using_tree_certificate (p := 3) (ps := [5,41]) (single := 3) (word := wordAtPacked (treePackedData 5))
@@ -1018,10 +1101,13 @@ private theorem found5 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks5_0
+  · simpa only [treeCheckChunks_all] using checks5
   · decide +kernel
 
-private theorem checks6_0 : treeCheck (wordAtPacked (treePackedData 6)) [5,13] 3 1 0 = true := by decide +kernel
+private theorem checks6 :
+    (treeCheckChunks (wordAtPacked (treePackedData 6)) 0 [5,13] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found6 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 6 := by
   apply using_tree_certificate (p := 3) (ps := [5,13]) (single := 59) (word := wordAtPacked (treePackedData 6))
@@ -1030,10 +1116,13 @@ private theorem found6 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks6_0
+  · simpa only [treeCheckChunks_all] using checks6
   · decide +kernel
 
-private theorem checks7_0 : treeCheck (wordAtPacked (treePackedData 7)) [5] 3 1 0 = true := by decide +kernel
+private theorem checks7 :
+    (treeCheckChunks (wordAtPacked (treePackedData 7)) 0 [5] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found7 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 7 := by
   apply using_tree_certificate (p := 3) (ps := [5]) (single := 3) (word := wordAtPacked (treePackedData 7))
@@ -1042,10 +1131,13 @@ private theorem found7 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks7_0
+  · simpa only [treeCheckChunks_all] using checks7
   · decide +kernel
 
-private theorem checks8_0 : treeCheck (wordAtPacked (treePackedData 8)) [5,41,137] 3 1 0 = true := by decide +kernel
+private theorem checks8 :
+    (treeCheckChunks (wordAtPacked (treePackedData 8)) 0 [5,41,137] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found8 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 8 := by
   apply using_tree_certificate (p := 3) (ps := [5,41,137]) (single := 56) (word := wordAtPacked (treePackedData 8))
@@ -1054,10 +1146,13 @@ private theorem found8 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks8_0
+  · simpa only [treeCheckChunks_all] using checks8
   · decide +kernel
 
-private theorem checks9_0 : treeCheck (wordAtPacked (treePackedData 9)) [41,73] 3 1 0 = true := by decide +kernel
+private theorem checks9 :
+    (treeCheckChunks (wordAtPacked (treePackedData 9)) 0 [41,73] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found9 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 9 := by
   apply using_tree_certificate (p := 3) (ps := [41,73]) (single := 6) (word := wordAtPacked (treePackedData 9))
@@ -1066,10 +1161,13 @@ private theorem found9 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks9_0
+  · simpa only [treeCheckChunks_all] using checks9
   · decide +kernel
 
-private theorem checks10_0 : treeCheck (wordAtPacked (treePackedData 10)) [5,13,41,101] 3 1 0 = true := by decide +kernel
+private theorem checks10 :
+    (treeCheckChunks (wordAtPacked (treePackedData 10)) 0 [5,13,41,101] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found10 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 10 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,41,101]) (single := 56) (word := wordAtPacked (treePackedData 10))
@@ -1078,10 +1176,13 @@ private theorem found10 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks10_0
+  · simpa only [treeCheckChunks_all] using checks10
   · decide +kernel
 
-private theorem checks11_0 : treeCheck (wordAtPacked (treePackedData 11)) [5,13,29,41] 3 1 0 = true := by decide +kernel
+private theorem checks11 :
+    (treeCheckChunks (wordAtPacked (treePackedData 11)) 0 [5,13,29,41] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found11 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 11 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,29,41]) (single := 15) (word := wordAtPacked (treePackedData 11))
@@ -1090,10 +1191,13 @@ private theorem found11 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks11_0
+  · simpa only [treeCheckChunks_all] using checks11
   · decide +kernel
 
-private theorem checks12_0 : treeCheck (wordAtPacked (treePackedData 12)) [5,89,97,173] 3 1 0 = true := by decide +kernel
+private theorem checks12 :
+    (treeCheckChunks (wordAtPacked (treePackedData 12)) 0 [5,89,97,173] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found12 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 12 := by
   apply using_tree_certificate (p := 3) (ps := [5,89,97,173]) (single := 56) (word := wordAtPacked (treePackedData 12))
@@ -1102,10 +1206,13 @@ private theorem found12 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks12_0
+  · simpa only [treeCheckChunks_all] using checks12
   · decide +kernel
 
-private theorem checks13_0 : treeCheck (wordAtPacked (treePackedData 13)) [13,37,113] 3 1 0 = true := by decide +kernel
+private theorem checks13 :
+    (treeCheckChunks (wordAtPacked (treePackedData 13)) 0 [13,37,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found13 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 13 := by
   apply using_tree_certificate (p := 3) (ps := [13,37,113]) (single := 3) (word := wordAtPacked (treePackedData 13))
@@ -1114,10 +1221,13 @@ private theorem found13 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks13_0
+  · simpa only [treeCheckChunks_all] using checks13
   · decide +kernel
 
-private theorem checks14_0 : treeCheck (wordAtPacked (treePackedData 14)) [5,13,29,37,113] 3 1 0 = true := by decide +kernel
+private theorem checks14 :
+    (treeCheckChunks (wordAtPacked (treePackedData 14)) 0 [5,13,29,37,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found14 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 14 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,29,37,113]) (single := 52) (word := wordAtPacked (treePackedData 14))
@@ -1126,10 +1236,13 @@ private theorem found14 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks14_0
+  · simpa only [treeCheckChunks_all] using checks14
   · decide +kernel
 
-private theorem checks15_0 : treeCheck (wordAtPacked (treePackedData 15)) [5,17,37,89,97] 3 1 0 = true := by decide +kernel
+private theorem checks15 :
+    (treeCheckChunks (wordAtPacked (treePackedData 15)) 0 [5,17,37,89,97] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found15 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 15 := by
   apply using_tree_certificate (p := 3) (ps := [5,17,37,89,97]) (single := 3) (word := wordAtPacked (treePackedData 15))
@@ -1138,10 +1251,13 @@ private theorem found15 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks15_0
+  · simpa only [treeCheckChunks_all] using checks15
   · decide +kernel
 
-private theorem checks16_0 : treeCheck (wordAtPacked (treePackedData 16)) [13,17,37,41,89] 3 1 0 = true := by decide +kernel
+private theorem checks16 :
+    (treeCheckChunks (wordAtPacked (treePackedData 16)) 0 [13,17,37,41,89] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found16 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 16 := by
   apply using_tree_certificate (p := 3) (ps := [13,17,37,41,89]) (single := 61) (word := wordAtPacked (treePackedData 16))
@@ -1150,10 +1266,13 @@ private theorem found16 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks16_0
+  · simpa only [treeCheckChunks_all] using checks16
   · decide +kernel
 
-private theorem checks17_0 : treeCheck (wordAtPacked (treePackedData 17)) [13,17,37,41,53] 3 1 0 = true := by decide +kernel
+private theorem checks17 :
+    (treeCheckChunks (wordAtPacked (treePackedData 17)) 0 [13,17,37,41,53] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found17 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 17 := by
   apply using_tree_certificate (p := 3) (ps := [13,17,37,41,53]) (single := 3) (word := wordAtPacked (treePackedData 17))
@@ -1162,10 +1281,13 @@ private theorem found17 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks17_0
+  · simpa only [treeCheckChunks_all] using checks17
   · decide +kernel
 
-private theorem checks18_0 : treeCheck (wordAtPacked (treePackedData 18)) [5,13,17,53,97,173] 3 1 0 = true := by decide +kernel
+private theorem checks18 :
+    (treeCheckChunks (wordAtPacked (treePackedData 18)) 0 [5,13,17,53,97,173] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found18 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 18 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,53,97,173]) (single := 52) (word := wordAtPacked (treePackedData 18))
@@ -1174,10 +1296,13 @@ private theorem found18 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks18_0
+  · simpa only [treeCheckChunks_all] using checks18
   · decide +kernel
 
-private theorem checks19_0 : treeCheck (wordAtPacked (treePackedData 19)) [5,13,17,29,61,89] 3 1 0 = true := by decide +kernel
+private theorem checks19 :
+    (treeCheckChunks (wordAtPacked (treePackedData 19)) 0 [5,13,17,29,61,89] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found19 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 19 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,61,89]) (single := 24) (word := wordAtPacked (treePackedData 19))
@@ -1186,10 +1311,13 @@ private theorem found19 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks19_0
+  · simpa only [treeCheckChunks_all] using checks19
   · decide +kernel
 
-private theorem checks20_0 : treeCheck (wordAtPacked (treePackedData 20)) [5,13,17,29,37,41,89] 3 1 0 = true := by decide +kernel
+private theorem checks20 :
+    (treeCheckChunks (wordAtPacked (treePackedData 20)) 0 [5,13,17,29,37,41,89] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found20 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 20 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,89]) (single := 57) (word := wordAtPacked (treePackedData 20))
@@ -1198,10 +1326,13 @@ private theorem found20 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks20_0
+  · simpa only [treeCheckChunks_all] using checks20
   · decide +kernel
 
-private theorem checks21_0 : treeCheck (wordAtPacked (treePackedData 21)) [5,17,37,41,53,149] 3 1 0 = true := by decide +kernel
+private theorem checks21 :
+    (treeCheckChunks (wordAtPacked (treePackedData 21)) 0 [5,17,37,41,53,149] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found21 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 21 := by
   apply using_tree_certificate (p := 3) (ps := [5,17,37,41,53,149]) (single := 3) (word := wordAtPacked (treePackedData 21))
@@ -1210,10 +1341,13 @@ private theorem found21 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks21_0
+  · simpa only [treeCheckChunks_all] using checks21
   · decide +kernel
 
-private theorem checks22_0 : treeCheck (wordAtPacked (treePackedData 22)) [5,13,17,37,41,61,113] 3 1 0 = true := by decide +kernel
+private theorem checks22 :
+    (treeCheckChunks (wordAtPacked (treePackedData 22)) 0 [5,13,17,37,41,61,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found22 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 22 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,37,41,61,113]) (single := 57) (word := wordAtPacked (treePackedData 22))
@@ -1222,10 +1356,13 @@ private theorem found22 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks22_0
+  · simpa only [treeCheckChunks_all] using checks22
   · decide +kernel
 
-private theorem checks23_0 : treeCheck (wordAtPacked (treePackedData 23)) [5,13,17,29,53,89,101] 3 1 0 = true := by decide +kernel
+private theorem checks23 :
+    (treeCheckChunks (wordAtPacked (treePackedData 23)) 0 [5,13,17,29,53,89,101] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found23 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 23 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,53,89,101]) (single := 12) (word := wordAtPacked (treePackedData 23))
@@ -1234,10 +1371,13 @@ private theorem found23 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks23_0
+  · simpa only [treeCheckChunks_all] using checks23
   · decide +kernel
 
-private theorem checks24_0 : treeCheck (wordAtPacked (treePackedData 24)) [5,13,17,41,53,73,157] 3 1 0 = true := by decide +kernel
+private theorem checks24 :
+    (treeCheckChunks (wordAtPacked (treePackedData 24)) 0 [5,13,17,41,53,73,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found24 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 24 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,41,53,73,157]) (single := 56) (word := wordAtPacked (treePackedData 24))
@@ -1246,10 +1386,13 @@ private theorem found24 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks24_0
+  · simpa only [treeCheckChunks_all] using checks24
   · decide +kernel
 
-private theorem checks25_0 : treeCheck (wordAtPacked (treePackedData 25)) [5,13,17,41,53,73,113] 3 1 0 = true := by decide +kernel
+private theorem checks25 :
+    (treeCheckChunks (wordAtPacked (treePackedData 25)) 0 [5,13,17,41,53,73,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found25 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 25 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,41,53,73,113]) (single := 30) (word := wordAtPacked (treePackedData 25))
@@ -1258,11 +1401,13 @@ private theorem found25 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks25_0
+  · simpa only [treeCheckChunks_all] using checks25
   · decide +kernel
 
-private theorem checks26_0 : treeCheck (wordAtPacked (treePackedData 26)) [13,17,37,41,53,61,101] 15 1 0 = true := by decide +kernel
-private theorem checks26_1 : treeCheck (wordAtPacked (treePackedData 26)) [13,17,37,41,53,61,101] 3 5 128 = true := by decide +kernel
+private theorem checks26 :
+    (treeCheckChunks (wordAtPacked (treePackedData 26)) 1 [5,13,17,37,41,53,61,101] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found26 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 26 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,37,41,53,61,101]) (single := 56) (word := wordAtPacked (treePackedData 26))
@@ -1271,10 +1416,13 @@ private theorem found26 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨checks26_0, checks26_1⟩
+  · simpa only [treeCheckChunks_all] using checks26
   · decide +kernel
 
-private theorem checks27_0 : treeCheck (wordAtPacked (treePackedData 27)) [5,13,17,37,41,89,137] 3 1 0 = true := by decide +kernel
+private theorem checks27 :
+    (treeCheckChunks (wordAtPacked (treePackedData 27)) 0 [5,13,17,37,41,89,137] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found27 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 27 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,37,41,89,137]) (single := 3) (word := wordAtPacked (treePackedData 27))
@@ -1283,10 +1431,13 @@ private theorem found27 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks27_0
+  · simpa only [treeCheckChunks_all] using checks27
   · decide +kernel
 
-private theorem checks28_0 : treeCheck (wordAtPacked (treePackedData 28)) [5,13,17,29,89,97,173] 3 1 0 = true := by decide +kernel
+private theorem checks28 :
+    (treeCheckChunks (wordAtPacked (treePackedData 28)) 0 [5,13,17,29,89,97,173] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found28 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 28 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,89,97,173]) (single := 52) (word := wordAtPacked (treePackedData 28))
@@ -1295,10 +1446,13 @@ private theorem found28 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks28_0
+  · simpa only [treeCheckChunks_all] using checks28
   · decide +kernel
 
-private theorem checks29_0 : treeCheck (wordAtPacked (treePackedData 29)) [5,13,29,37,109,113,173] 3 1 0 = true := by decide +kernel
+private theorem checks29 :
+    (treeCheckChunks (wordAtPacked (treePackedData 29)) 0 [5,13,29,37,109,113,173] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found29 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 29 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,29,37,109,113,173]) (single := 6) (word := wordAtPacked (treePackedData 29))
@@ -1307,11 +1461,13 @@ private theorem found29 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact checks29_0
+  · simpa only [treeCheckChunks_all] using checks29
   · decide +kernel
 
-private theorem checks30_0 : treeCheck (wordAtPacked (treePackedData 30)) [13,17,29,37,53,61,89] 15 1 0 = true := by decide +kernel
-private theorem checks30_1 : treeCheck (wordAtPacked (treePackedData 30)) [13,17,29,37,53,61,89] 3 5 128 = true := by decide +kernel
+private theorem checks30 :
+    (treeCheckChunks (wordAtPacked (treePackedData 30)) 1 [5,13,17,29,37,53,61,89] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found30 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 30 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,53,61,89]) (single := 52) (word := wordAtPacked (treePackedData 30))
@@ -1320,11 +1476,13 @@ private theorem found30 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨checks30_0, checks30_1⟩
+  · simpa only [treeCheckChunks_all] using checks30
   · decide +kernel
 
-private theorem checks31_0 : treeCheck (wordAtPacked (treePackedData 31)) [13,17,29,61,89,97,173] 15 1 0 = true := by decide +kernel
-private theorem checks31_1 : treeCheck (wordAtPacked (treePackedData 31)) [13,17,29,61,89,97,173] 3 5 128 = true := by decide +kernel
+private theorem checks31 :
+    (treeCheckChunks (wordAtPacked (treePackedData 31)) 1 [5,13,17,29,61,89,97,173] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found31 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 31 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,61,89,97,173]) (single := 14) (word := wordAtPacked (treePackedData 31))
@@ -1333,11 +1491,13 @@ private theorem found31 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨checks31_0, checks31_1⟩
+  · simpa only [treeCheckChunks_all] using checks31
   · decide +kernel
 
-private theorem checks32_0 : treeCheck (wordAtPacked (treePackedData 32)) [13,17,37,41,53,101,113] 15 1 0 = true := by decide +kernel
-private theorem checks32_1 : treeCheck (wordAtPacked (treePackedData 32)) [13,17,37,41,53,101,113] 3 5 128 = true := by decide +kernel
+private theorem checks32 :
+    (treeCheckChunks (wordAtPacked (treePackedData 32)) 1 [5,13,17,37,41,53,101,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found32 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 32 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,37,41,53,101,113]) (single := 76) (word := wordAtPacked (treePackedData 32))
@@ -1346,13 +1506,13 @@ private theorem found32 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨checks32_0, checks32_1⟩
+  · simpa only [treeCheckChunks_all] using checks32
   · decide +kernel
 
-private theorem checks33_0 : treeCheck (wordAtPacked (treePackedData 33)) [17,29,37,41,53,97,137] 195 1 0 = true := by decide +kernel
-private theorem checks33_1 : treeCheck (wordAtPacked (treePackedData 33)) [17,29,37,41,53,97,137] 15 13 128 = true := by decide +kernel
-private theorem checks33_2 : treeCheck (wordAtPacked (treePackedData 33)) [17,29,37,41,53,97,137] 39 5 256 = true := by decide +kernel
-private theorem checks33_3 : treeCheck (wordAtPacked (treePackedData 33)) [17,29,37,41,53,97,137] 3 65 384 = true := by decide +kernel
+private theorem checks33 :
+    (treeCheckChunks (wordAtPacked (treePackedData 33)) 2 [5,13,17,29,37,41,53,97,137] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found33 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 33 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,97,137]) (single := 12) (word := wordAtPacked (treePackedData 33))
@@ -1361,11 +1521,13 @@ private theorem found33 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks33_0, checks33_1⟩, treeCheck_cons.mpr ⟨checks33_2, checks33_3⟩⟩
+  · simpa only [treeCheckChunks_all] using checks33
   · decide +kernel
 
-private theorem checks34_0 : treeCheck (wordAtPacked (treePackedData 34)) [13,17,29,37,41,97,149] 15 1 0 = true := by decide +kernel
-private theorem checks34_1 : treeCheck (wordAtPacked (treePackedData 34)) [13,17,29,37,41,97,149] 3 5 128 = true := by decide +kernel
+private theorem checks34 :
+    (treeCheckChunks (wordAtPacked (treePackedData 34)) 1 [5,13,17,29,37,41,97,149] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found34 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 34 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,97,149]) (single := 52) (word := wordAtPacked (treePackedData 34))
@@ -1374,11 +1536,13 @@ private theorem found34 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨checks34_0, checks34_1⟩
+  · simpa only [treeCheckChunks_all] using checks34
   · decide +kernel
 
-private theorem checks35_0 : treeCheck (wordAtPacked (treePackedData 35)) [17,29,89,97,101,109,157] 15 1 0 = true := by decide +kernel
-private theorem checks35_1 : treeCheck (wordAtPacked (treePackedData 35)) [17,29,89,97,101,109,157] 3 5 128 = true := by decide +kernel
+private theorem checks35 :
+    (treeCheckChunks (wordAtPacked (treePackedData 35)) 1 [5,17,29,89,97,101,109,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found35 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 35 := by
   apply using_tree_certificate (p := 3) (ps := [5,17,29,89,97,101,109,157]) (single := 3) (word := wordAtPacked (treePackedData 35))
@@ -1387,11 +1551,13 @@ private theorem found35 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨checks35_0, checks35_1⟩
+  · simpa only [treeCheckChunks_all] using checks35
   · decide +kernel
 
-private theorem checks36_0 : treeCheck (wordAtPacked (treePackedData 36)) [13,17,29,41,53,101,109] 15 1 0 = true := by decide +kernel
-private theorem checks36_1 : treeCheck (wordAtPacked (treePackedData 36)) [13,17,29,41,53,101,109] 3 5 128 = true := by decide +kernel
+private theorem checks36 :
+    (treeCheckChunks (wordAtPacked (treePackedData 36)) 1 [5,13,17,29,41,53,101,109] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found36 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 36 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,41,53,101,109]) (single := 57) (word := wordAtPacked (treePackedData 36))
@@ -1400,13 +1566,13 @@ private theorem found36 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨checks36_0, checks36_1⟩
+  · simpa only [treeCheckChunks_all] using checks36
   · decide +kernel
 
-private theorem checks37_0 : treeCheck (wordAtPacked (treePackedData 37)) [17,29,37,41,89,97,109] 195 1 0 = true := by decide +kernel
-private theorem checks37_1 : treeCheck (wordAtPacked (treePackedData 37)) [17,29,37,41,89,97,109] 15 13 128 = true := by decide +kernel
-private theorem checks37_2 : treeCheck (wordAtPacked (treePackedData 37)) [17,29,37,41,89,97,109] 39 5 256 = true := by decide +kernel
-private theorem checks37_3 : treeCheck (wordAtPacked (treePackedData 37)) [17,29,37,41,89,97,109] 3 65 384 = true := by decide +kernel
+private theorem checks37 :
+    (treeCheckChunks (wordAtPacked (treePackedData 37)) 2 [5,13,17,29,37,41,89,97,109] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found37 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 37 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,89,97,109]) (single := 6) (word := wordAtPacked (treePackedData 37))
@@ -1415,13 +1581,13 @@ private theorem found37 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks37_0, checks37_1⟩, treeCheck_cons.mpr ⟨checks37_2, checks37_3⟩⟩
+  · simpa only [treeCheckChunks_all] using checks37
   · decide +kernel
 
-private theorem checks38_0 : treeCheck (wordAtPacked (treePackedData 38)) [17,29,37,41,53,89,97] 195 1 0 = true := by decide +kernel
-private theorem checks38_1 : treeCheck (wordAtPacked (treePackedData 38)) [17,29,37,41,53,89,97] 15 13 128 = true := by decide +kernel
-private theorem checks38_2 : treeCheck (wordAtPacked (treePackedData 38)) [17,29,37,41,53,89,97] 39 5 256 = true := by decide +kernel
-private theorem checks38_3 : treeCheck (wordAtPacked (treePackedData 38)) [17,29,37,41,53,89,97] 3 65 384 = true := by decide +kernel
+private theorem checks38 :
+    (treeCheckChunks (wordAtPacked (treePackedData 38)) 2 [5,13,17,29,37,41,53,89,97] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found38 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 38 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,89,97]) (single := 71) (word := wordAtPacked (treePackedData 38))
@@ -1430,13 +1596,13 @@ private theorem found38 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks38_0, checks38_1⟩, treeCheck_cons.mpr ⟨checks38_2, checks38_3⟩⟩
+  · simpa only [treeCheckChunks_all] using checks38
   · decide +kernel
 
-private theorem checks39_0 : treeCheck (wordAtPacked (treePackedData 39)) [17,29,41,53,73,97,157] 195 1 0 = true := by decide +kernel
-private theorem checks39_1 : treeCheck (wordAtPacked (treePackedData 39)) [17,29,41,53,73,97,157] 15 13 128 = true := by decide +kernel
-private theorem checks39_2 : treeCheck (wordAtPacked (treePackedData 39)) [17,29,41,53,73,97,157] 39 5 256 = true := by decide +kernel
-private theorem checks39_3 : treeCheck (wordAtPacked (treePackedData 39)) [17,29,41,53,73,97,157] 3 65 384 = true := by decide +kernel
+private theorem checks39 :
+    (treeCheckChunks (wordAtPacked (treePackedData 39)) 2 [5,13,17,29,41,53,73,97,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found39 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 39 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,41,53,73,97,157]) (single := 12) (word := wordAtPacked (treePackedData 39))
@@ -1445,13 +1611,13 @@ private theorem found39 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks39_0, checks39_1⟩, treeCheck_cons.mpr ⟨checks39_2, checks39_3⟩⟩
+  · simpa only [treeCheckChunks_all] using checks39
   · decide +kernel
 
-private theorem checks40_0 : treeCheck (wordAtPacked (treePackedData 40)) [17,29,37,41,61,89,137] 195 1 0 = true := by decide +kernel
-private theorem checks40_1 : treeCheck (wordAtPacked (treePackedData 40)) [17,29,37,41,61,89,137] 15 13 128 = true := by decide +kernel
-private theorem checks40_2 : treeCheck (wordAtPacked (treePackedData 40)) [17,29,37,41,61,89,137] 39 5 256 = true := by decide +kernel
-private theorem checks40_3 : treeCheck (wordAtPacked (treePackedData 40)) [17,29,37,41,61,89,137] 3 65 384 = true := by decide +kernel
+private theorem checks40 :
+    (treeCheckChunks (wordAtPacked (treePackedData 40)) 2 [5,13,17,29,37,41,61,89,137] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found40 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 40 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,61,89,137]) (single := 71) (word := wordAtPacked (treePackedData 40))
@@ -1460,13 +1626,13 @@ private theorem found40 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks40_0, checks40_1⟩, treeCheck_cons.mpr ⟨checks40_2, checks40_3⟩⟩
+  · simpa only [treeCheckChunks_all] using checks40
   · decide +kernel
 
-private theorem checks41_0 : treeCheck (wordAtPacked (treePackedData 41)) [17,29,37,41,61,101,113] 195 1 0 = true := by decide +kernel
-private theorem checks41_1 : treeCheck (wordAtPacked (treePackedData 41)) [17,29,37,41,61,101,113] 15 13 128 = true := by decide +kernel
-private theorem checks41_2 : treeCheck (wordAtPacked (treePackedData 41)) [17,29,37,41,61,101,113] 39 5 256 = true := by decide +kernel
-private theorem checks41_3 : treeCheck (wordAtPacked (treePackedData 41)) [17,29,37,41,61,101,113] 3 65 384 = true := by decide +kernel
+private theorem checks41 :
+    (treeCheckChunks (wordAtPacked (treePackedData 41)) 2 [5,13,17,29,37,41,61,101,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found41 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 41 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,61,101,113]) (single := 15) (word := wordAtPacked (treePackedData 41))
@@ -1475,13 +1641,13 @@ private theorem found41 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks41_0, checks41_1⟩, treeCheck_cons.mpr ⟨checks41_2, checks41_3⟩⟩
+  · simpa only [treeCheckChunks_all] using checks41
   · decide +kernel
 
-private theorem checks42_0 : treeCheck (wordAtPacked (treePackedData 42)) [17,29,37,41,53,73,113] 195 1 0 = true := by decide +kernel
-private theorem checks42_1 : treeCheck (wordAtPacked (treePackedData 42)) [17,29,37,41,53,73,113] 15 13 128 = true := by decide +kernel
-private theorem checks42_2 : treeCheck (wordAtPacked (treePackedData 42)) [17,29,37,41,53,73,113] 39 5 256 = true := by decide +kernel
-private theorem checks42_3 : treeCheck (wordAtPacked (treePackedData 42)) [17,29,37,41,53,73,113] 3 65 384 = true := by decide +kernel
+private theorem checks42 :
+    (treeCheckChunks (wordAtPacked (treePackedData 42)) 2 [5,13,17,29,37,41,53,73,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found42 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 42 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,73,113]) (single := 75) (word := wordAtPacked (treePackedData 42))
@@ -1490,13 +1656,13 @@ private theorem found42 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks42_0, checks42_1⟩, treeCheck_cons.mpr ⟨checks42_2, checks42_3⟩⟩
+  · simpa only [treeCheckChunks_all] using checks42
   · decide +kernel
 
-private theorem checks43_0 : treeCheck (wordAtPacked (treePackedData 43)) [17,29,41,73,109,113,137] 195 1 0 = true := by decide +kernel
-private theorem checks43_1 : treeCheck (wordAtPacked (treePackedData 43)) [17,29,41,73,109,113,137] 15 13 128 = true := by decide +kernel
-private theorem checks43_2 : treeCheck (wordAtPacked (treePackedData 43)) [17,29,41,73,109,113,137] 39 5 256 = true := by decide +kernel
-private theorem checks43_3 : treeCheck (wordAtPacked (treePackedData 43)) [17,29,41,73,109,113,137] 3 65 384 = true := by decide +kernel
+private theorem checks43 :
+    (treeCheckChunks (wordAtPacked (treePackedData 43)) 2 [5,13,17,29,41,73,109,113,137] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found43 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 43 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,41,73,109,113,137]) (single := 7) (word := wordAtPacked (treePackedData 43))
@@ -1505,13 +1671,13 @@ private theorem found43 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks43_0, checks43_1⟩, treeCheck_cons.mpr ⟨checks43_2, checks43_3⟩⟩
+  · simpa only [treeCheckChunks_all] using checks43
   · decide +kernel
 
-private theorem checks44_0 : treeCheck (wordAtPacked (treePackedData 44)) [17,29,37,41,61,89,157] 195 1 0 = true := by decide +kernel
-private theorem checks44_1 : treeCheck (wordAtPacked (treePackedData 44)) [17,29,37,41,61,89,157] 15 13 128 = true := by decide +kernel
-private theorem checks44_2 : treeCheck (wordAtPacked (treePackedData 44)) [17,29,37,41,61,89,157] 39 5 256 = true := by decide +kernel
-private theorem checks44_3 : treeCheck (wordAtPacked (treePackedData 44)) [17,29,37,41,61,89,157] 3 65 384 = true := by decide +kernel
+private theorem checks44 :
+    (treeCheckChunks (wordAtPacked (treePackedData 44)) 2 [5,13,17,29,37,41,61,89,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found44 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 44 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,61,89,157]) (single := 68) (word := wordAtPacked (treePackedData 44))
@@ -1520,13 +1686,13 @@ private theorem found44 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks44_0, checks44_1⟩, treeCheck_cons.mpr ⟨checks44_2, checks44_3⟩⟩
+  · simpa only [treeCheckChunks_all] using checks44
   · decide +kernel
 
-private theorem checks45_0 : treeCheck (wordAtPacked (treePackedData 45)) [29,37,53,61,97,137,157] 195 1 0 = true := by decide +kernel
-private theorem checks45_1 : treeCheck (wordAtPacked (treePackedData 45)) [29,37,53,61,97,137,157] 15 13 128 = true := by decide +kernel
-private theorem checks45_2 : treeCheck (wordAtPacked (treePackedData 45)) [29,37,53,61,97,137,157] 39 5 256 = true := by decide +kernel
-private theorem checks45_3 : treeCheck (wordAtPacked (treePackedData 45)) [29,37,53,61,97,137,157] 3 65 384 = true := by decide +kernel
+private theorem checks45 :
+    (treeCheckChunks (wordAtPacked (treePackedData 45)) 2 [5,13,29,37,53,61,97,137,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found45 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 45 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,29,37,53,61,97,137,157]) (single := 14) (word := wordAtPacked (treePackedData 45))
@@ -1535,13 +1701,13 @@ private theorem found45 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks45_0, checks45_1⟩, treeCheck_cons.mpr ⟨checks45_2, checks45_3⟩⟩
+  · simpa only [treeCheckChunks_all] using checks45
   · decide +kernel
 
-private theorem checks46_0 : treeCheck (wordAtPacked (treePackedData 46)) [29,37,41,53,61,89,109] 1105 1 0 = true := by decide +kernel
-private theorem checks46_1 : treeCheck (wordAtPacked (treePackedData 46)) [29,37,41,53,61,89,109] 65 17 128 = true := by decide +kernel
-private theorem checks46_2 : treeCheck (wordAtPacked (treePackedData 46)) [29,37,41,53,61,89,109] 85 13 256 = true := by decide +kernel
-private theorem checks46_3 : treeCheck (wordAtPacked (treePackedData 46)) [29,37,41,53,61,89,109] 5 221 384 = true := by decide +kernel
+private theorem checks46 :
+    (treeCheckChunks (wordAtPacked (treePackedData 46)) 2 [13,17,29,37,41,53,61,89,109] 5 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found46 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 46 := by
   apply using_tree_certificate (p := 5) (ps := [13,17,29,37,41,53,61,89,109]) (single := 54) (word := wordAtPacked (treePackedData 46))
@@ -1550,17 +1716,13 @@ private theorem found46 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks46_0, checks46_1⟩, treeCheck_cons.mpr ⟨checks46_2, checks46_3⟩⟩
+  · simpa only [treeCheckChunks_all] using checks46
   · decide +kernel
 
-private theorem checks47_0 : treeCheck (wordAtPacked (treePackedData 47)) [29,37,41,53,61,89,113] 3315 1 0 = true := by decide +kernel
-private theorem checks47_1 : treeCheck (wordAtPacked (treePackedData 47)) [29,37,41,53,61,89,113] 195 17 128 = true := by decide +kernel
-private theorem checks47_2 : treeCheck (wordAtPacked (treePackedData 47)) [29,37,41,53,61,89,113] 255 13 256 = true := by decide +kernel
-private theorem checks47_3 : treeCheck (wordAtPacked (treePackedData 47)) [29,37,41,53,61,89,113] 15 221 384 = true := by decide +kernel
-private theorem checks47_4 : treeCheck (wordAtPacked (treePackedData 47)) [29,37,41,53,61,89,113] 663 5 512 = true := by decide +kernel
-private theorem checks47_5 : treeCheck (wordAtPacked (treePackedData 47)) [29,37,41,53,61,89,113] 39 85 640 = true := by decide +kernel
-private theorem checks47_6 : treeCheck (wordAtPacked (treePackedData 47)) [29,37,41,53,61,89,113] 51 65 768 = true := by decide +kernel
-private theorem checks47_7 : treeCheck (wordAtPacked (treePackedData 47)) [29,37,41,53,61,89,113] 3 1105 896 = true := by decide +kernel
+private theorem checks47 :
+    (treeCheckChunks (wordAtPacked (treePackedData 47)) 3 [5,13,17,29,37,41,53,61,89,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found47 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 47 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,89,113]) (single := 3) (word := wordAtPacked (treePackedData 47))
@@ -1569,17 +1731,13 @@ private theorem found47 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks47_0, checks47_1⟩, treeCheck_cons.mpr ⟨checks47_2, checks47_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks47_4, checks47_5⟩, treeCheck_cons.mpr ⟨checks47_6, checks47_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks47
   · decide +kernel
 
-private theorem checks48_0 : treeCheck (wordAtPacked (treePackedData 48)) [29,37,41,53,61,97,109] 3315 1 0 = true := by decide +kernel
-private theorem checks48_1 : treeCheck (wordAtPacked (treePackedData 48)) [29,37,41,53,61,97,109] 195 17 128 = true := by decide +kernel
-private theorem checks48_2 : treeCheck (wordAtPacked (treePackedData 48)) [29,37,41,53,61,97,109] 255 13 256 = true := by decide +kernel
-private theorem checks48_3 : treeCheck (wordAtPacked (treePackedData 48)) [29,37,41,53,61,97,109] 15 221 384 = true := by decide +kernel
-private theorem checks48_4 : treeCheck (wordAtPacked (treePackedData 48)) [29,37,41,53,61,97,109] 663 5 512 = true := by decide +kernel
-private theorem checks48_5 : treeCheck (wordAtPacked (treePackedData 48)) [29,37,41,53,61,97,109] 39 85 640 = true := by decide +kernel
-private theorem checks48_6 : treeCheck (wordAtPacked (treePackedData 48)) [29,37,41,53,61,97,109] 51 65 768 = true := by decide +kernel
-private theorem checks48_7 : treeCheck (wordAtPacked (treePackedData 48)) [29,37,41,53,61,97,109] 3 1105 896 = true := by decide +kernel
+private theorem checks48 :
+    (treeCheckChunks (wordAtPacked (treePackedData 48)) 3 [5,13,17,29,37,41,53,61,97,109] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found48 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 48 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,97,109]) (single := 56) (word := wordAtPacked (treePackedData 48))
@@ -1588,17 +1746,13 @@ private theorem found48 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks48_0, checks48_1⟩, treeCheck_cons.mpr ⟨checks48_2, checks48_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks48_4, checks48_5⟩, treeCheck_cons.mpr ⟨checks48_6, checks48_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks48
   · decide +kernel
 
-private theorem checks49_0 : treeCheck (wordAtPacked (treePackedData 49)) [29,37,53,61,89,97,101] 3315 1 0 = true := by decide +kernel
-private theorem checks49_1 : treeCheck (wordAtPacked (treePackedData 49)) [29,37,53,61,89,97,101] 195 17 128 = true := by decide +kernel
-private theorem checks49_2 : treeCheck (wordAtPacked (treePackedData 49)) [29,37,53,61,89,97,101] 255 13 256 = true := by decide +kernel
-private theorem checks49_3 : treeCheck (wordAtPacked (treePackedData 49)) [29,37,53,61,89,97,101] 15 221 384 = true := by decide +kernel
-private theorem checks49_4 : treeCheck (wordAtPacked (treePackedData 49)) [29,37,53,61,89,97,101] 663 5 512 = true := by decide +kernel
-private theorem checks49_5 : treeCheck (wordAtPacked (treePackedData 49)) [29,37,53,61,89,97,101] 39 85 640 = true := by decide +kernel
-private theorem checks49_6 : treeCheck (wordAtPacked (treePackedData 49)) [29,37,53,61,89,97,101] 51 65 768 = true := by decide +kernel
-private theorem checks49_7 : treeCheck (wordAtPacked (treePackedData 49)) [29,37,53,61,89,97,101] 3 1105 896 = true := by decide +kernel
+private theorem checks49 :
+    (treeCheckChunks (wordAtPacked (treePackedData 49)) 3 [5,13,17,29,37,53,61,89,97,101] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found49 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 49 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,53,61,89,97,101]) (single := 6) (word := wordAtPacked (treePackedData 49))
@@ -1607,17 +1761,13 @@ private theorem found49 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks49_0, checks49_1⟩, treeCheck_cons.mpr ⟨checks49_2, checks49_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks49_4, checks49_5⟩, treeCheck_cons.mpr ⟨checks49_6, checks49_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks49
   · decide +kernel
 
-private theorem checks50_0 : treeCheck (wordAtPacked (treePackedData 50)) [29,37,41,53,61,73,157] 3315 1 0 = true := by decide +kernel
-private theorem checks50_1 : treeCheck (wordAtPacked (treePackedData 50)) [29,37,41,53,61,73,157] 195 17 128 = true := by decide +kernel
-private theorem checks50_2 : treeCheck (wordAtPacked (treePackedData 50)) [29,37,41,53,61,73,157] 255 13 256 = true := by decide +kernel
-private theorem checks50_3 : treeCheck (wordAtPacked (treePackedData 50)) [29,37,41,53,61,73,157] 15 221 384 = true := by decide +kernel
-private theorem checks50_4 : treeCheck (wordAtPacked (treePackedData 50)) [29,37,41,53,61,73,157] 663 5 512 = true := by decide +kernel
-private theorem checks50_5 : treeCheck (wordAtPacked (treePackedData 50)) [29,37,41,53,61,73,157] 39 85 640 = true := by decide +kernel
-private theorem checks50_6 : treeCheck (wordAtPacked (treePackedData 50)) [29,37,41,53,61,73,157] 51 65 768 = true := by decide +kernel
-private theorem checks50_7 : treeCheck (wordAtPacked (treePackedData 50)) [29,37,41,53,61,73,157] 3 1105 896 = true := by decide +kernel
+private theorem checks50 :
+    (treeCheckChunks (wordAtPacked (treePackedData 50)) 3 [5,13,17,29,37,41,53,61,73,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found50 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 50 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,73,157]) (single := 57) (word := wordAtPacked (treePackedData 50))
@@ -1626,17 +1776,13 @@ private theorem found50 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks50_0, checks50_1⟩, treeCheck_cons.mpr ⟨checks50_2, checks50_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks50_4, checks50_5⟩, treeCheck_cons.mpr ⟨checks50_6, checks50_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks50
   · decide +kernel
 
-private theorem checks51_0 : treeCheck (wordAtPacked (treePackedData 51)) [29,37,41,61,89,97,113] 3315 1 0 = true := by decide +kernel
-private theorem checks51_1 : treeCheck (wordAtPacked (treePackedData 51)) [29,37,41,61,89,97,113] 195 17 128 = true := by decide +kernel
-private theorem checks51_2 : treeCheck (wordAtPacked (treePackedData 51)) [29,37,41,61,89,97,113] 255 13 256 = true := by decide +kernel
-private theorem checks51_3 : treeCheck (wordAtPacked (treePackedData 51)) [29,37,41,61,89,97,113] 15 221 384 = true := by decide +kernel
-private theorem checks51_4 : treeCheck (wordAtPacked (treePackedData 51)) [29,37,41,61,89,97,113] 663 5 512 = true := by decide +kernel
-private theorem checks51_5 : treeCheck (wordAtPacked (treePackedData 51)) [29,37,41,61,89,97,113] 39 85 640 = true := by decide +kernel
-private theorem checks51_6 : treeCheck (wordAtPacked (treePackedData 51)) [29,37,41,61,89,97,113] 51 65 768 = true := by decide +kernel
-private theorem checks51_7 : treeCheck (wordAtPacked (treePackedData 51)) [29,37,41,61,89,97,113] 3 1105 896 = true := by decide +kernel
+private theorem checks51 :
+    (treeCheckChunks (wordAtPacked (treePackedData 51)) 3 [5,13,17,29,37,41,61,89,97,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found51 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 51 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,61,89,97,113]) (single := 11) (word := wordAtPacked (treePackedData 51))
@@ -1645,17 +1791,13 @@ private theorem found51 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks51_0, checks51_1⟩, treeCheck_cons.mpr ⟨checks51_2, checks51_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks51_4, checks51_5⟩, treeCheck_cons.mpr ⟨checks51_6, checks51_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks51
   · decide +kernel
 
-private theorem checks52_0 : treeCheck (wordAtPacked (treePackedData 52)) [29,37,41,53,61,109,137] 3315 1 0 = true := by decide +kernel
-private theorem checks52_1 : treeCheck (wordAtPacked (treePackedData 52)) [29,37,41,53,61,109,137] 195 17 128 = true := by decide +kernel
-private theorem checks52_2 : treeCheck (wordAtPacked (treePackedData 52)) [29,37,41,53,61,109,137] 255 13 256 = true := by decide +kernel
-private theorem checks52_3 : treeCheck (wordAtPacked (treePackedData 52)) [29,37,41,53,61,109,137] 15 221 384 = true := by decide +kernel
-private theorem checks52_4 : treeCheck (wordAtPacked (treePackedData 52)) [29,37,41,53,61,109,137] 663 5 512 = true := by decide +kernel
-private theorem checks52_5 : treeCheck (wordAtPacked (treePackedData 52)) [29,37,41,53,61,109,137] 39 85 640 = true := by decide +kernel
-private theorem checks52_6 : treeCheck (wordAtPacked (treePackedData 52)) [29,37,41,53,61,109,137] 51 65 768 = true := by decide +kernel
-private theorem checks52_7 : treeCheck (wordAtPacked (treePackedData 52)) [29,37,41,53,61,109,137] 3 1105 896 = true := by decide +kernel
+private theorem checks52 :
+    (treeCheckChunks (wordAtPacked (treePackedData 52)) 3 [5,13,17,29,37,41,53,61,109,137] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found52 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 52 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,109,137]) (single := 52) (word := wordAtPacked (treePackedData 52))
@@ -1664,17 +1806,13 @@ private theorem found52 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks52_0, checks52_1⟩, treeCheck_cons.mpr ⟨checks52_2, checks52_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks52_4, checks52_5⟩, treeCheck_cons.mpr ⟨checks52_6, checks52_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks52
   · decide +kernel
 
-private theorem checks53_0 : treeCheck (wordAtPacked (treePackedData 53)) [29,37,41,53,61,101,157] 3315 1 0 = true := by decide +kernel
-private theorem checks53_1 : treeCheck (wordAtPacked (treePackedData 53)) [29,37,41,53,61,101,157] 195 17 128 = true := by decide +kernel
-private theorem checks53_2 : treeCheck (wordAtPacked (treePackedData 53)) [29,37,41,53,61,101,157] 255 13 256 = true := by decide +kernel
-private theorem checks53_3 : treeCheck (wordAtPacked (treePackedData 53)) [29,37,41,53,61,101,157] 15 221 384 = true := by decide +kernel
-private theorem checks53_4 : treeCheck (wordAtPacked (treePackedData 53)) [29,37,41,53,61,101,157] 663 5 512 = true := by decide +kernel
-private theorem checks53_5 : treeCheck (wordAtPacked (treePackedData 53)) [29,37,41,53,61,101,157] 39 85 640 = true := by decide +kernel
-private theorem checks53_6 : treeCheck (wordAtPacked (treePackedData 53)) [29,37,41,53,61,101,157] 51 65 768 = true := by decide +kernel
-private theorem checks53_7 : treeCheck (wordAtPacked (treePackedData 53)) [29,37,41,53,61,101,157] 3 1105 896 = true := by decide +kernel
+private theorem checks53 :
+    (treeCheckChunks (wordAtPacked (treePackedData 53)) 3 [5,13,17,29,37,41,53,61,101,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found53 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 53 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,101,157]) (single := 3) (word := wordAtPacked (treePackedData 53))
@@ -1683,17 +1821,13 @@ private theorem found53 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks53_0, checks53_1⟩, treeCheck_cons.mpr ⟨checks53_2, checks53_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks53_4, checks53_5⟩, treeCheck_cons.mpr ⟨checks53_6, checks53_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks53
   · decide +kernel
 
-private theorem checks54_0 : treeCheck (wordAtPacked (treePackedData 54)) [29,37,41,53,61,101,113] 3315 1 0 = true := by decide +kernel
-private theorem checks54_1 : treeCheck (wordAtPacked (treePackedData 54)) [29,37,41,53,61,101,113] 195 17 128 = true := by decide +kernel
-private theorem checks54_2 : treeCheck (wordAtPacked (treePackedData 54)) [29,37,41,53,61,101,113] 255 13 256 = true := by decide +kernel
-private theorem checks54_3 : treeCheck (wordAtPacked (treePackedData 54)) [29,37,41,53,61,101,113] 15 221 384 = true := by decide +kernel
-private theorem checks54_4 : treeCheck (wordAtPacked (treePackedData 54)) [29,37,41,53,61,101,113] 663 5 512 = true := by decide +kernel
-private theorem checks54_5 : treeCheck (wordAtPacked (treePackedData 54)) [29,37,41,53,61,101,113] 39 85 640 = true := by decide +kernel
-private theorem checks54_6 : treeCheck (wordAtPacked (treePackedData 54)) [29,37,41,53,61,101,113] 51 65 768 = true := by decide +kernel
-private theorem checks54_7 : treeCheck (wordAtPacked (treePackedData 54)) [29,37,41,53,61,101,113] 3 1105 896 = true := by decide +kernel
+private theorem checks54 :
+    (treeCheckChunks (wordAtPacked (treePackedData 54)) 3 [5,13,17,29,37,41,53,61,101,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found54 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 54 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,101,113]) (single := 56) (word := wordAtPacked (treePackedData 54))
@@ -1702,17 +1836,13 @@ private theorem found54 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks54_0, checks54_1⟩, treeCheck_cons.mpr ⟨checks54_2, checks54_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks54_4, checks54_5⟩, treeCheck_cons.mpr ⟨checks54_6, checks54_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks54
   · decide +kernel
 
-private theorem checks55_0 : treeCheck (wordAtPacked (treePackedData 55)) [29,37,53,89,113,137,157] 3315 1 0 = true := by decide +kernel
-private theorem checks55_1 : treeCheck (wordAtPacked (treePackedData 55)) [29,37,53,89,113,137,157] 195 17 128 = true := by decide +kernel
-private theorem checks55_2 : treeCheck (wordAtPacked (treePackedData 55)) [29,37,53,89,113,137,157] 255 13 256 = true := by decide +kernel
-private theorem checks55_3 : treeCheck (wordAtPacked (treePackedData 55)) [29,37,53,89,113,137,157] 15 221 384 = true := by decide +kernel
-private theorem checks55_4 : treeCheck (wordAtPacked (treePackedData 55)) [29,37,53,89,113,137,157] 663 5 512 = true := by decide +kernel
-private theorem checks55_5 : treeCheck (wordAtPacked (treePackedData 55)) [29,37,53,89,113,137,157] 39 85 640 = true := by decide +kernel
-private theorem checks55_6 : treeCheck (wordAtPacked (treePackedData 55)) [29,37,53,89,113,137,157] 51 65 768 = true := by decide +kernel
-private theorem checks55_7 : treeCheck (wordAtPacked (treePackedData 55)) [29,37,53,89,113,137,157] 3 1105 896 = true := by decide +kernel
+private theorem checks55 :
+    (treeCheckChunks (wordAtPacked (treePackedData 55)) 3 [5,13,17,29,37,53,89,113,137,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found55 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 55 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,53,89,113,137,157]) (single := 3) (word := wordAtPacked (treePackedData 55))
@@ -1721,17 +1851,13 @@ private theorem found55 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks55_0, checks55_1⟩, treeCheck_cons.mpr ⟨checks55_2, checks55_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks55_4, checks55_5⟩, treeCheck_cons.mpr ⟨checks55_6, checks55_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks55
   · decide +kernel
 
-private theorem checks56_0 : treeCheck (wordAtPacked (treePackedData 56)) [29,41,53,61,89,109,157] 3315 1 0 = true := by decide +kernel
-private theorem checks56_1 : treeCheck (wordAtPacked (treePackedData 56)) [29,41,53,61,89,109,157] 195 17 128 = true := by decide +kernel
-private theorem checks56_2 : treeCheck (wordAtPacked (treePackedData 56)) [29,41,53,61,89,109,157] 255 13 256 = true := by decide +kernel
-private theorem checks56_3 : treeCheck (wordAtPacked (treePackedData 56)) [29,41,53,61,89,109,157] 15 221 384 = true := by decide +kernel
-private theorem checks56_4 : treeCheck (wordAtPacked (treePackedData 56)) [29,41,53,61,89,109,157] 663 5 512 = true := by decide +kernel
-private theorem checks56_5 : treeCheck (wordAtPacked (treePackedData 56)) [29,41,53,61,89,109,157] 39 85 640 = true := by decide +kernel
-private theorem checks56_6 : treeCheck (wordAtPacked (treePackedData 56)) [29,41,53,61,89,109,157] 51 65 768 = true := by decide +kernel
-private theorem checks56_7 : treeCheck (wordAtPacked (treePackedData 56)) [29,41,53,61,89,109,157] 3 1105 896 = true := by decide +kernel
+private theorem checks56 :
+    (treeCheckChunks (wordAtPacked (treePackedData 56)) 3 [5,13,17,29,41,53,61,89,109,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found56 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 56 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,41,53,61,89,109,157]) (single := 66) (word := wordAtPacked (treePackedData 56))
@@ -1740,17 +1866,13 @@ private theorem found56 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks56_0, checks56_1⟩, treeCheck_cons.mpr ⟨checks56_2, checks56_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks56_4, checks56_5⟩, treeCheck_cons.mpr ⟨checks56_6, checks56_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks56
   · decide +kernel
 
-private theorem checks57_0 : treeCheck (wordAtPacked (treePackedData 57)) [29,37,41,53,97,109,149] 3315 1 0 = true := by decide +kernel
-private theorem checks57_1 : treeCheck (wordAtPacked (treePackedData 57)) [29,37,41,53,97,109,149] 195 17 128 = true := by decide +kernel
-private theorem checks57_2 : treeCheck (wordAtPacked (treePackedData 57)) [29,37,41,53,97,109,149] 255 13 256 = true := by decide +kernel
-private theorem checks57_3 : treeCheck (wordAtPacked (treePackedData 57)) [29,37,41,53,97,109,149] 15 221 384 = true := by decide +kernel
-private theorem checks57_4 : treeCheck (wordAtPacked (treePackedData 57)) [29,37,41,53,97,109,149] 663 5 512 = true := by decide +kernel
-private theorem checks57_5 : treeCheck (wordAtPacked (treePackedData 57)) [29,37,41,53,97,109,149] 39 85 640 = true := by decide +kernel
-private theorem checks57_6 : treeCheck (wordAtPacked (treePackedData 57)) [29,37,41,53,97,109,149] 51 65 768 = true := by decide +kernel
-private theorem checks57_7 : treeCheck (wordAtPacked (treePackedData 57)) [29,37,41,53,97,109,149] 3 1105 896 = true := by decide +kernel
+private theorem checks57 :
+    (treeCheckChunks (wordAtPacked (treePackedData 57)) 3 [5,13,17,29,37,41,53,97,109,149] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found57 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 57 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,97,109,149]) (single := 7) (word := wordAtPacked (treePackedData 57))
@@ -1759,17 +1881,13 @@ private theorem found57 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks57_0, checks57_1⟩, treeCheck_cons.mpr ⟨checks57_2, checks57_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks57_4, checks57_5⟩, treeCheck_cons.mpr ⟨checks57_6, checks57_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks57
   · decide +kernel
 
-private theorem checks58_0 : treeCheck (wordAtPacked (treePackedData 58)) [29,37,41,53,61,89,101] 3315 1 0 = true := by decide +kernel
-private theorem checks58_1 : treeCheck (wordAtPacked (treePackedData 58)) [29,37,41,53,61,89,101] 195 17 128 = true := by decide +kernel
-private theorem checks58_2 : treeCheck (wordAtPacked (treePackedData 58)) [29,37,41,53,61,89,101] 255 13 256 = true := by decide +kernel
-private theorem checks58_3 : treeCheck (wordAtPacked (treePackedData 58)) [29,37,41,53,61,89,101] 15 221 384 = true := by decide +kernel
-private theorem checks58_4 : treeCheck (wordAtPacked (treePackedData 58)) [29,37,41,53,61,89,101] 663 5 512 = true := by decide +kernel
-private theorem checks58_5 : treeCheck (wordAtPacked (treePackedData 58)) [29,37,41,53,61,89,101] 39 85 640 = true := by decide +kernel
-private theorem checks58_6 : treeCheck (wordAtPacked (treePackedData 58)) [29,37,41,53,61,89,101] 51 65 768 = true := by decide +kernel
-private theorem checks58_7 : treeCheck (wordAtPacked (treePackedData 58)) [29,37,41,53,61,89,101] 3 1105 896 = true := by decide +kernel
+private theorem checks58 :
+    (treeCheckChunks (wordAtPacked (treePackedData 58)) 3 [5,13,17,29,37,41,53,61,89,101] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found58 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 58 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,89,101]) (single := 52) (word := wordAtPacked (treePackedData 58))
@@ -1778,17 +1896,13 @@ private theorem found58 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks58_0, checks58_1⟩, treeCheck_cons.mpr ⟨checks58_2, checks58_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks58_4, checks58_5⟩, treeCheck_cons.mpr ⟨checks58_6, checks58_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks58
   · decide +kernel
 
-private theorem checks59_0 : treeCheck (wordAtPacked (treePackedData 59)) [37,41,53,73,89,109,157] 3315 1 0 = true := by decide +kernel
-private theorem checks59_1 : treeCheck (wordAtPacked (treePackedData 59)) [37,41,53,73,89,109,157] 195 17 128 = true := by decide +kernel
-private theorem checks59_2 : treeCheck (wordAtPacked (treePackedData 59)) [37,41,53,73,89,109,157] 255 13 256 = true := by decide +kernel
-private theorem checks59_3 : treeCheck (wordAtPacked (treePackedData 59)) [37,41,53,73,89,109,157] 15 221 384 = true := by decide +kernel
-private theorem checks59_4 : treeCheck (wordAtPacked (treePackedData 59)) [37,41,53,73,89,109,157] 663 5 512 = true := by decide +kernel
-private theorem checks59_5 : treeCheck (wordAtPacked (treePackedData 59)) [37,41,53,73,89,109,157] 39 85 640 = true := by decide +kernel
-private theorem checks59_6 : treeCheck (wordAtPacked (treePackedData 59)) [37,41,53,73,89,109,157] 51 65 768 = true := by decide +kernel
-private theorem checks59_7 : treeCheck (wordAtPacked (treePackedData 59)) [37,41,53,73,89,109,157] 3 1105 896 = true := by decide +kernel
+private theorem checks59 :
+    (treeCheckChunks (wordAtPacked (treePackedData 59)) 3 [5,13,17,37,41,53,73,89,109,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found59 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 59 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,37,41,53,73,89,109,157]) (single := 15) (word := wordAtPacked (treePackedData 59))
@@ -1797,17 +1911,13 @@ private theorem found59 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks59_0, checks59_1⟩, treeCheck_cons.mpr ⟨checks59_2, checks59_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks59_4, checks59_5⟩, treeCheck_cons.mpr ⟨checks59_6, checks59_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks59
   · decide +kernel
 
-private theorem checks60_0 : treeCheck (wordAtPacked (treePackedData 60)) [29,37,53,61,113,137,149] 3315 1 0 = true := by decide +kernel
-private theorem checks60_1 : treeCheck (wordAtPacked (treePackedData 60)) [29,37,53,61,113,137,149] 195 17 128 = true := by decide +kernel
-private theorem checks60_2 : treeCheck (wordAtPacked (treePackedData 60)) [29,37,53,61,113,137,149] 255 13 256 = true := by decide +kernel
-private theorem checks60_3 : treeCheck (wordAtPacked (treePackedData 60)) [29,37,53,61,113,137,149] 15 221 384 = true := by decide +kernel
-private theorem checks60_4 : treeCheck (wordAtPacked (treePackedData 60)) [29,37,53,61,113,137,149] 663 5 512 = true := by decide +kernel
-private theorem checks60_5 : treeCheck (wordAtPacked (treePackedData 60)) [29,37,53,61,113,137,149] 39 85 640 = true := by decide +kernel
-private theorem checks60_6 : treeCheck (wordAtPacked (treePackedData 60)) [29,37,53,61,113,137,149] 51 65 768 = true := by decide +kernel
-private theorem checks60_7 : treeCheck (wordAtPacked (treePackedData 60)) [29,37,53,61,113,137,149] 3 1105 896 = true := by decide +kernel
+private theorem checks60 :
+    (treeCheckChunks (wordAtPacked (treePackedData 60)) 3 [5,13,17,29,37,53,61,113,137,149] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found60 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 60 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,53,61,113,137,149]) (single := 60) (word := wordAtPacked (treePackedData 60))
@@ -1816,17 +1926,13 @@ private theorem found60 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks60_0, checks60_1⟩, treeCheck_cons.mpr ⟨checks60_2, checks60_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks60_4, checks60_5⟩, treeCheck_cons.mpr ⟨checks60_6, checks60_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks60
   · decide +kernel
 
-private theorem checks61_0 : treeCheck (wordAtPacked (treePackedData 61)) [29,41,61,89,97,101,173] 3315 1 0 = true := by decide +kernel
-private theorem checks61_1 : treeCheck (wordAtPacked (treePackedData 61)) [29,41,61,89,97,101,173] 195 17 128 = true := by decide +kernel
-private theorem checks61_2 : treeCheck (wordAtPacked (treePackedData 61)) [29,41,61,89,97,101,173] 255 13 256 = true := by decide +kernel
-private theorem checks61_3 : treeCheck (wordAtPacked (treePackedData 61)) [29,41,61,89,97,101,173] 15 221 384 = true := by decide +kernel
-private theorem checks61_4 : treeCheck (wordAtPacked (treePackedData 61)) [29,41,61,89,97,101,173] 663 5 512 = true := by decide +kernel
-private theorem checks61_5 : treeCheck (wordAtPacked (treePackedData 61)) [29,41,61,89,97,101,173] 39 85 640 = true := by decide +kernel
-private theorem checks61_6 : treeCheck (wordAtPacked (treePackedData 61)) [29,41,61,89,97,101,173] 51 65 768 = true := by decide +kernel
-private theorem checks61_7 : treeCheck (wordAtPacked (treePackedData 61)) [29,41,61,89,97,101,173] 3 1105 896 = true := by decide +kernel
+private theorem checks61 :
+    (treeCheckChunks (wordAtPacked (treePackedData 61)) 3 [5,13,17,29,41,61,89,97,101,173] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found61 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 61 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,41,61,89,97,101,173]) (single := 6) (word := wordAtPacked (treePackedData 61))
@@ -1835,17 +1941,13 @@ private theorem found61 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks61_0, checks61_1⟩, treeCheck_cons.mpr ⟨checks61_2, checks61_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks61_4, checks61_5⟩, treeCheck_cons.mpr ⟨checks61_6, checks61_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks61
   · decide +kernel
 
-private theorem checks62_0 : treeCheck (wordAtPacked (treePackedData 62)) [29,37,53,61,89,109,149] 3315 1 0 = true := by decide +kernel
-private theorem checks62_1 : treeCheck (wordAtPacked (treePackedData 62)) [29,37,53,61,89,109,149] 195 17 128 = true := by decide +kernel
-private theorem checks62_2 : treeCheck (wordAtPacked (treePackedData 62)) [29,37,53,61,89,109,149] 255 13 256 = true := by decide +kernel
-private theorem checks62_3 : treeCheck (wordAtPacked (treePackedData 62)) [29,37,53,61,89,109,149] 15 221 384 = true := by decide +kernel
-private theorem checks62_4 : treeCheck (wordAtPacked (treePackedData 62)) [29,37,53,61,89,109,149] 663 5 512 = true := by decide +kernel
-private theorem checks62_5 : treeCheck (wordAtPacked (treePackedData 62)) [29,37,53,61,89,109,149] 39 85 640 = true := by decide +kernel
-private theorem checks62_6 : treeCheck (wordAtPacked (treePackedData 62)) [29,37,53,61,89,109,149] 51 65 768 = true := by decide +kernel
-private theorem checks62_7 : treeCheck (wordAtPacked (treePackedData 62)) [29,37,53,61,89,109,149] 3 1105 896 = true := by decide +kernel
+private theorem checks62 :
+    (treeCheckChunks (wordAtPacked (treePackedData 62)) 3 [5,13,17,29,37,53,61,89,109,149] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found62 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 62 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,53,61,89,109,149]) (single := 52) (word := wordAtPacked (treePackedData 62))
@@ -1854,17 +1956,13 @@ private theorem found62 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks62_0, checks62_1⟩, treeCheck_cons.mpr ⟨checks62_2, checks62_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks62_4, checks62_5⟩, treeCheck_cons.mpr ⟨checks62_6, checks62_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks62
   · decide +kernel
 
-private theorem checks63_0 : treeCheck (wordAtPacked (treePackedData 63)) [29,37,41,73,109,137,149] 3315 1 0 = true := by decide +kernel
-private theorem checks63_1 : treeCheck (wordAtPacked (treePackedData 63)) [29,37,41,73,109,137,149] 195 17 128 = true := by decide +kernel
-private theorem checks63_2 : treeCheck (wordAtPacked (treePackedData 63)) [29,37,41,73,109,137,149] 255 13 256 = true := by decide +kernel
-private theorem checks63_3 : treeCheck (wordAtPacked (treePackedData 63)) [29,37,41,73,109,137,149] 15 221 384 = true := by decide +kernel
-private theorem checks63_4 : treeCheck (wordAtPacked (treePackedData 63)) [29,37,41,73,109,137,149] 663 5 512 = true := by decide +kernel
-private theorem checks63_5 : treeCheck (wordAtPacked (treePackedData 63)) [29,37,41,73,109,137,149] 39 85 640 = true := by decide +kernel
-private theorem checks63_6 : treeCheck (wordAtPacked (treePackedData 63)) [29,37,41,73,109,137,149] 51 65 768 = true := by decide +kernel
-private theorem checks63_7 : treeCheck (wordAtPacked (treePackedData 63)) [29,37,41,73,109,137,149] 3 1105 896 = true := by decide +kernel
+private theorem checks63 :
+    (treeCheckChunks (wordAtPacked (treePackedData 63)) 3 [5,13,17,29,37,41,73,109,137,149] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found63 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 63 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,73,109,137,149]) (single := 12) (word := wordAtPacked (treePackedData 63))
@@ -1873,17 +1971,13 @@ private theorem found63 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks63_0, checks63_1⟩, treeCheck_cons.mpr ⟨checks63_2, checks63_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks63_4, checks63_5⟩, treeCheck_cons.mpr ⟨checks63_6, checks63_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks63
   · decide +kernel
 
-private theorem checks64_0 : treeCheck (wordAtPacked (treePackedData 64)) [29,37,41,53,97,113,137] 3315 1 0 = true := by decide +kernel
-private theorem checks64_1 : treeCheck (wordAtPacked (treePackedData 64)) [29,37,41,53,97,113,137] 195 17 128 = true := by decide +kernel
-private theorem checks64_2 : treeCheck (wordAtPacked (treePackedData 64)) [29,37,41,53,97,113,137] 255 13 256 = true := by decide +kernel
-private theorem checks64_3 : treeCheck (wordAtPacked (treePackedData 64)) [29,37,41,53,97,113,137] 15 221 384 = true := by decide +kernel
-private theorem checks64_4 : treeCheck (wordAtPacked (treePackedData 64)) [29,37,41,53,97,113,137] 663 5 512 = true := by decide +kernel
-private theorem checks64_5 : treeCheck (wordAtPacked (treePackedData 64)) [29,37,41,53,97,113,137] 39 85 640 = true := by decide +kernel
-private theorem checks64_6 : treeCheck (wordAtPacked (treePackedData 64)) [29,37,41,53,97,113,137] 51 65 768 = true := by decide +kernel
-private theorem checks64_7 : treeCheck (wordAtPacked (treePackedData 64)) [29,37,41,53,97,113,137] 3 1105 896 = true := by decide +kernel
+private theorem checks64 :
+    (treeCheckChunks (wordAtPacked (treePackedData 64)) 3 [5,13,17,29,37,41,53,97,113,137] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found64 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 64 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,97,113,137]) (single := 63) (word := wordAtPacked (treePackedData 64))
@@ -1892,17 +1986,13 @@ private theorem found64 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks64_0, checks64_1⟩, treeCheck_cons.mpr ⟨checks64_2, checks64_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks64_4, checks64_5⟩, treeCheck_cons.mpr ⟨checks64_6, checks64_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks64
   · decide +kernel
 
-private theorem checks65_0 : treeCheck (wordAtPacked (treePackedData 65)) [29,37,101,109,113,137,173] 3315 1 0 = true := by decide +kernel
-private theorem checks65_1 : treeCheck (wordAtPacked (treePackedData 65)) [29,37,101,109,113,137,173] 195 17 128 = true := by decide +kernel
-private theorem checks65_2 : treeCheck (wordAtPacked (treePackedData 65)) [29,37,101,109,113,137,173] 255 13 256 = true := by decide +kernel
-private theorem checks65_3 : treeCheck (wordAtPacked (treePackedData 65)) [29,37,101,109,113,137,173] 15 221 384 = true := by decide +kernel
-private theorem checks65_4 : treeCheck (wordAtPacked (treePackedData 65)) [29,37,101,109,113,137,173] 663 5 512 = true := by decide +kernel
-private theorem checks65_5 : treeCheck (wordAtPacked (treePackedData 65)) [29,37,101,109,113,137,173] 39 85 640 = true := by decide +kernel
-private theorem checks65_6 : treeCheck (wordAtPacked (treePackedData 65)) [29,37,101,109,113,137,173] 51 65 768 = true := by decide +kernel
-private theorem checks65_7 : treeCheck (wordAtPacked (treePackedData 65)) [29,37,101,109,113,137,173] 3 1105 896 = true := by decide +kernel
+private theorem checks65 :
+    (treeCheckChunks (wordAtPacked (treePackedData 65)) 3 [5,13,17,29,37,101,109,113,137,173] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found65 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 65 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,101,109,113,137,173]) (single := 6) (word := wordAtPacked (treePackedData 65))
@@ -1911,17 +2001,13 @@ private theorem found65 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks65_0, checks65_1⟩, treeCheck_cons.mpr ⟨checks65_2, checks65_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks65_4, checks65_5⟩, treeCheck_cons.mpr ⟨checks65_6, checks65_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks65
   · decide +kernel
 
-private theorem checks66_0 : treeCheck (wordAtPacked (treePackedData 66)) [29,41,53,61,73,89,109] 3315 1 0 = true := by decide +kernel
-private theorem checks66_1 : treeCheck (wordAtPacked (treePackedData 66)) [29,41,53,61,73,89,109] 195 17 128 = true := by decide +kernel
-private theorem checks66_2 : treeCheck (wordAtPacked (treePackedData 66)) [29,41,53,61,73,89,109] 255 13 256 = true := by decide +kernel
-private theorem checks66_3 : treeCheck (wordAtPacked (treePackedData 66)) [29,41,53,61,73,89,109] 15 221 384 = true := by decide +kernel
-private theorem checks66_4 : treeCheck (wordAtPacked (treePackedData 66)) [29,41,53,61,73,89,109] 663 5 512 = true := by decide +kernel
-private theorem checks66_5 : treeCheck (wordAtPacked (treePackedData 66)) [29,41,53,61,73,89,109] 39 85 640 = true := by decide +kernel
-private theorem checks66_6 : treeCheck (wordAtPacked (treePackedData 66)) [29,41,53,61,73,89,109] 51 65 768 = true := by decide +kernel
-private theorem checks66_7 : treeCheck (wordAtPacked (treePackedData 66)) [29,41,53,61,73,89,109] 3 1105 896 = true := by decide +kernel
+private theorem checks66 :
+    (treeCheckChunks (wordAtPacked (treePackedData 66)) 3 [5,13,17,29,41,53,61,73,89,109] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found66 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 66 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,41,53,61,73,89,109]) (single := 74) (word := wordAtPacked (treePackedData 66))
@@ -1930,17 +2016,13 @@ private theorem found66 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks66_0, checks66_1⟩, treeCheck_cons.mpr ⟨checks66_2, checks66_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks66_4, checks66_5⟩, treeCheck_cons.mpr ⟨checks66_6, checks66_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks66
   · decide +kernel
 
-private theorem checks67_0 : treeCheck (wordAtPacked (treePackedData 67)) [29,41,53,61,89,97,109] 3315 1 0 = true := by decide +kernel
-private theorem checks67_1 : treeCheck (wordAtPacked (treePackedData 67)) [29,41,53,61,89,97,109] 195 17 128 = true := by decide +kernel
-private theorem checks67_2 : treeCheck (wordAtPacked (treePackedData 67)) [29,41,53,61,89,97,109] 255 13 256 = true := by decide +kernel
-private theorem checks67_3 : treeCheck (wordAtPacked (treePackedData 67)) [29,41,53,61,89,97,109] 15 221 384 = true := by decide +kernel
-private theorem checks67_4 : treeCheck (wordAtPacked (treePackedData 67)) [29,41,53,61,89,97,109] 663 5 512 = true := by decide +kernel
-private theorem checks67_5 : treeCheck (wordAtPacked (treePackedData 67)) [29,41,53,61,89,97,109] 39 85 640 = true := by decide +kernel
-private theorem checks67_6 : treeCheck (wordAtPacked (treePackedData 67)) [29,41,53,61,89,97,109] 51 65 768 = true := by decide +kernel
-private theorem checks67_7 : treeCheck (wordAtPacked (treePackedData 67)) [29,41,53,61,89,97,109] 3 1105 896 = true := by decide +kernel
+private theorem checks67 :
+    (treeCheckChunks (wordAtPacked (treePackedData 67)) 3 [5,13,17,29,41,53,61,89,97,109] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found67 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 67 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,41,53,61,89,97,109]) (single := 3) (word := wordAtPacked (treePackedData 67))
@@ -1949,17 +2031,13 @@ private theorem found67 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks67_0, checks67_1⟩, treeCheck_cons.mpr ⟨checks67_2, checks67_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks67_4, checks67_5⟩, treeCheck_cons.mpr ⟨checks67_6, checks67_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks67
   · decide +kernel
 
-private theorem checks68_0 : treeCheck (wordAtPacked (treePackedData 68)) [29,37,41,53,61,89,97] 3315 1 0 = true := by decide +kernel
-private theorem checks68_1 : treeCheck (wordAtPacked (treePackedData 68)) [29,37,41,53,61,89,97] 195 17 128 = true := by decide +kernel
-private theorem checks68_2 : treeCheck (wordAtPacked (treePackedData 68)) [29,37,41,53,61,89,97] 255 13 256 = true := by decide +kernel
-private theorem checks68_3 : treeCheck (wordAtPacked (treePackedData 68)) [29,37,41,53,61,89,97] 15 221 384 = true := by decide +kernel
-private theorem checks68_4 : treeCheck (wordAtPacked (treePackedData 68)) [29,37,41,53,61,89,97] 663 5 512 = true := by decide +kernel
-private theorem checks68_5 : treeCheck (wordAtPacked (treePackedData 68)) [29,37,41,53,61,89,97] 39 85 640 = true := by decide +kernel
-private theorem checks68_6 : treeCheck (wordAtPacked (treePackedData 68)) [29,37,41,53,61,89,97] 51 65 768 = true := by decide +kernel
-private theorem checks68_7 : treeCheck (wordAtPacked (treePackedData 68)) [29,37,41,53,61,89,97] 3 1105 896 = true := by decide +kernel
+private theorem checks68 :
+    (treeCheckChunks (wordAtPacked (treePackedData 68)) 3 [5,13,17,29,37,41,53,61,89,97] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found68 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 68 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,89,97]) (single := 84) (word := wordAtPacked (treePackedData 68))
@@ -1968,25 +2046,13 @@ private theorem found68 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks68_0, checks68_1⟩, treeCheck_cons.mpr ⟨checks68_2, checks68_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks68_4, checks68_5⟩, treeCheck_cons.mpr ⟨checks68_6, checks68_7⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks68
   · decide +kernel
 
-private theorem checks69_0 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 96135 1 0 = true := by decide +kernel
-private theorem checks69_1 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 3315 29 128 = true := by decide +kernel
-private theorem checks69_2 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 5655 17 256 = true := by decide +kernel
-private theorem checks69_3 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 195 493 384 = true := by decide +kernel
-private theorem checks69_4 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 7395 13 512 = true := by decide +kernel
-private theorem checks69_5 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 255 377 640 = true := by decide +kernel
-private theorem checks69_6 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 435 221 768 = true := by decide +kernel
-private theorem checks69_7 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 15 6409 896 = true := by decide +kernel
-private theorem checks69_8 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 19227 5 1024 = true := by decide +kernel
-private theorem checks69_9 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 663 145 1152 = true := by decide +kernel
-private theorem checks69_10 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 1131 85 1280 = true := by decide +kernel
-private theorem checks69_11 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 39 2465 1408 = true := by decide +kernel
-private theorem checks69_12 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 1479 65 1536 = true := by decide +kernel
-private theorem checks69_13 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 51 1885 1664 = true := by decide +kernel
-private theorem checks69_14 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 87 1105 1792 = true := by decide +kernel
-private theorem checks69_15 : treeCheck (wordAtPacked (treePackedData 69)) [37,53,61,73,101,109,113] 3 32045 1920 = true := by decide +kernel
+private theorem checks69 :
+    (treeCheckChunks (wordAtPacked (treePackedData 69)) 4 [5,13,17,29,37,53,61,73,101,109,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found69 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 69 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,53,61,73,101,109,113]) (single := 15) (word := wordAtPacked (treePackedData 69))
@@ -1995,25 +2061,13 @@ private theorem found69 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks69_0, checks69_1⟩, treeCheck_cons.mpr ⟨checks69_2, checks69_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks69_4, checks69_5⟩, treeCheck_cons.mpr ⟨checks69_6, checks69_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks69_8, checks69_9⟩, treeCheck_cons.mpr ⟨checks69_10, checks69_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks69_12, checks69_13⟩, treeCheck_cons.mpr ⟨checks69_14, checks69_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks69
   · decide +kernel
 
-private theorem checks70_0 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 96135 1 0 = true := by decide +kernel
-private theorem checks70_1 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 3315 29 128 = true := by decide +kernel
-private theorem checks70_2 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 5655 17 256 = true := by decide +kernel
-private theorem checks70_3 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 195 493 384 = true := by decide +kernel
-private theorem checks70_4 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 7395 13 512 = true := by decide +kernel
-private theorem checks70_5 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 255 377 640 = true := by decide +kernel
-private theorem checks70_6 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 435 221 768 = true := by decide +kernel
-private theorem checks70_7 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 15 6409 896 = true := by decide +kernel
-private theorem checks70_8 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 19227 5 1024 = true := by decide +kernel
-private theorem checks70_9 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 663 145 1152 = true := by decide +kernel
-private theorem checks70_10 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 1131 85 1280 = true := by decide +kernel
-private theorem checks70_11 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 39 2465 1408 = true := by decide +kernel
-private theorem checks70_12 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 1479 65 1536 = true := by decide +kernel
-private theorem checks70_13 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 51 1885 1664 = true := by decide +kernel
-private theorem checks70_14 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 87 1105 1792 = true := by decide +kernel
-private theorem checks70_15 : treeCheck (wordAtPacked (treePackedData 70)) [37,41,53,61,73,109,113] 3 32045 1920 = true := by decide +kernel
+private theorem checks70 :
+    (treeCheckChunks (wordAtPacked (treePackedData 70)) 4 [5,13,17,29,37,41,53,61,73,109,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found70 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 70 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,73,109,113]) (single := 60) (word := wordAtPacked (treePackedData 70))
@@ -2022,25 +2076,13 @@ private theorem found70 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks70_0, checks70_1⟩, treeCheck_cons.mpr ⟨checks70_2, checks70_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks70_4, checks70_5⟩, treeCheck_cons.mpr ⟨checks70_6, checks70_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks70_8, checks70_9⟩, treeCheck_cons.mpr ⟨checks70_10, checks70_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks70_12, checks70_13⟩, treeCheck_cons.mpr ⟨checks70_14, checks70_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks70
   · decide +kernel
 
-private theorem checks71_0 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 96135 1 0 = true := by decide +kernel
-private theorem checks71_1 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 3315 29 128 = true := by decide +kernel
-private theorem checks71_2 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 5655 17 256 = true := by decide +kernel
-private theorem checks71_3 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 195 493 384 = true := by decide +kernel
-private theorem checks71_4 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 7395 13 512 = true := by decide +kernel
-private theorem checks71_5 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 255 377 640 = true := by decide +kernel
-private theorem checks71_6 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 435 221 768 = true := by decide +kernel
-private theorem checks71_7 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 15 6409 896 = true := by decide +kernel
-private theorem checks71_8 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 19227 5 1024 = true := by decide +kernel
-private theorem checks71_9 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 663 145 1152 = true := by decide +kernel
-private theorem checks71_10 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 1131 85 1280 = true := by decide +kernel
-private theorem checks71_11 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 39 2465 1408 = true := by decide +kernel
-private theorem checks71_12 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 1479 65 1536 = true := by decide +kernel
-private theorem checks71_13 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 51 1885 1664 = true := by decide +kernel
-private theorem checks71_14 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 87 1105 1792 = true := by decide +kernel
-private theorem checks71_15 : treeCheck (wordAtPacked (treePackedData 71)) [37,41,53,73,89,97,157] 3 32045 1920 = true := by decide +kernel
+private theorem checks71 :
+    (treeCheckChunks (wordAtPacked (treePackedData 71)) 4 [5,13,17,29,37,41,53,73,89,97,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found71 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 71 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,73,89,97,157]) (single := 7) (word := wordAtPacked (treePackedData 71))
@@ -2049,25 +2091,13 @@ private theorem found71 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks71_0, checks71_1⟩, treeCheck_cons.mpr ⟨checks71_2, checks71_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks71_4, checks71_5⟩, treeCheck_cons.mpr ⟨checks71_6, checks71_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks71_8, checks71_9⟩, treeCheck_cons.mpr ⟨checks71_10, checks71_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks71_12, checks71_13⟩, treeCheck_cons.mpr ⟨checks71_14, checks71_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks71
   · decide +kernel
 
-private theorem checks72_0 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 96135 1 0 = true := by decide +kernel
-private theorem checks72_1 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 3315 29 128 = true := by decide +kernel
-private theorem checks72_2 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 5655 17 256 = true := by decide +kernel
-private theorem checks72_3 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 195 493 384 = true := by decide +kernel
-private theorem checks72_4 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 7395 13 512 = true := by decide +kernel
-private theorem checks72_5 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 255 377 640 = true := by decide +kernel
-private theorem checks72_6 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 435 221 768 = true := by decide +kernel
-private theorem checks72_7 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 15 6409 896 = true := by decide +kernel
-private theorem checks72_8 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 19227 5 1024 = true := by decide +kernel
-private theorem checks72_9 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 663 145 1152 = true := by decide +kernel
-private theorem checks72_10 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 1131 85 1280 = true := by decide +kernel
-private theorem checks72_11 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 39 2465 1408 = true := by decide +kernel
-private theorem checks72_12 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 1479 65 1536 = true := by decide +kernel
-private theorem checks72_13 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 51 1885 1664 = true := by decide +kernel
-private theorem checks72_14 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 87 1105 1792 = true := by decide +kernel
-private theorem checks72_15 : treeCheck (wordAtPacked (treePackedData 72)) [37,41,53,61,73,89,109] 3 32045 1920 = true := by decide +kernel
+private theorem checks72 :
+    (treeCheckChunks (wordAtPacked (treePackedData 72)) 4 [5,13,17,29,37,41,53,61,73,89,109] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found72 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 72 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,73,89,109]) (single := 61) (word := wordAtPacked (treePackedData 72))
@@ -2076,25 +2106,13 @@ private theorem found72 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks72_0, checks72_1⟩, treeCheck_cons.mpr ⟨checks72_2, checks72_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks72_4, checks72_5⟩, treeCheck_cons.mpr ⟨checks72_6, checks72_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks72_8, checks72_9⟩, treeCheck_cons.mpr ⟨checks72_10, checks72_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks72_12, checks72_13⟩, treeCheck_cons.mpr ⟨checks72_14, checks72_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks72
   · decide +kernel
 
-private theorem checks73_0 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 96135 1 0 = true := by decide +kernel
-private theorem checks73_1 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 3315 29 128 = true := by decide +kernel
-private theorem checks73_2 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 5655 17 256 = true := by decide +kernel
-private theorem checks73_3 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 195 493 384 = true := by decide +kernel
-private theorem checks73_4 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 7395 13 512 = true := by decide +kernel
-private theorem checks73_5 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 255 377 640 = true := by decide +kernel
-private theorem checks73_6 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 435 221 768 = true := by decide +kernel
-private theorem checks73_7 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 15 6409 896 = true := by decide +kernel
-private theorem checks73_8 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 19227 5 1024 = true := by decide +kernel
-private theorem checks73_9 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 663 145 1152 = true := by decide +kernel
-private theorem checks73_10 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 1131 85 1280 = true := by decide +kernel
-private theorem checks73_11 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 39 2465 1408 = true := by decide +kernel
-private theorem checks73_12 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 1479 65 1536 = true := by decide +kernel
-private theorem checks73_13 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 51 1885 1664 = true := by decide +kernel
-private theorem checks73_14 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 87 1105 1792 = true := by decide +kernel
-private theorem checks73_15 : treeCheck (wordAtPacked (treePackedData 73)) [37,41,53,61,89,97,137] 3 32045 1920 = true := by decide +kernel
+private theorem checks73 :
+    (treeCheckChunks (wordAtPacked (treePackedData 73)) 4 [5,13,17,29,37,41,53,61,89,97,137] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found73 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 73 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,89,97,137]) (single := 3) (word := wordAtPacked (treePackedData 73))
@@ -2103,25 +2121,13 @@ private theorem found73 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks73_0, checks73_1⟩, treeCheck_cons.mpr ⟨checks73_2, checks73_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks73_4, checks73_5⟩, treeCheck_cons.mpr ⟨checks73_6, checks73_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks73_8, checks73_9⟩, treeCheck_cons.mpr ⟨checks73_10, checks73_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks73_12, checks73_13⟩, treeCheck_cons.mpr ⟨checks73_14, checks73_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks73
   · decide +kernel
 
-private theorem checks74_0 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 96135 1 0 = true := by decide +kernel
-private theorem checks74_1 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 3315 29 128 = true := by decide +kernel
-private theorem checks74_2 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 5655 17 256 = true := by decide +kernel
-private theorem checks74_3 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 195 493 384 = true := by decide +kernel
-private theorem checks74_4 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 7395 13 512 = true := by decide +kernel
-private theorem checks74_5 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 255 377 640 = true := by decide +kernel
-private theorem checks74_6 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 435 221 768 = true := by decide +kernel
-private theorem checks74_7 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 15 6409 896 = true := by decide +kernel
-private theorem checks74_8 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 19227 5 1024 = true := by decide +kernel
-private theorem checks74_9 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 663 145 1152 = true := by decide +kernel
-private theorem checks74_10 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 1131 85 1280 = true := by decide +kernel
-private theorem checks74_11 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 39 2465 1408 = true := by decide +kernel
-private theorem checks74_12 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 1479 65 1536 = true := by decide +kernel
-private theorem checks74_13 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 51 1885 1664 = true := by decide +kernel
-private theorem checks74_14 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 87 1105 1792 = true := by decide +kernel
-private theorem checks74_15 : treeCheck (wordAtPacked (treePackedData 74)) [37,41,53,73,89,97,137] 3 32045 1920 = true := by decide +kernel
+private theorem checks74 :
+    (treeCheckChunks (wordAtPacked (treePackedData 74)) 4 [5,13,17,29,37,41,53,73,89,97,137] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found74 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 74 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,73,89,97,137]) (single := 91) (word := wordAtPacked (treePackedData 74))
@@ -2130,25 +2136,13 @@ private theorem found74 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks74_0, checks74_1⟩, treeCheck_cons.mpr ⟨checks74_2, checks74_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks74_4, checks74_5⟩, treeCheck_cons.mpr ⟨checks74_6, checks74_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks74_8, checks74_9⟩, treeCheck_cons.mpr ⟨checks74_10, checks74_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks74_12, checks74_13⟩, treeCheck_cons.mpr ⟨checks74_14, checks74_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks74
   · decide +kernel
 
-private theorem checks75_0 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 96135 1 0 = true := by decide +kernel
-private theorem checks75_1 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 3315 29 128 = true := by decide +kernel
-private theorem checks75_2 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 5655 17 256 = true := by decide +kernel
-private theorem checks75_3 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 195 493 384 = true := by decide +kernel
-private theorem checks75_4 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 7395 13 512 = true := by decide +kernel
-private theorem checks75_5 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 255 377 640 = true := by decide +kernel
-private theorem checks75_6 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 435 221 768 = true := by decide +kernel
-private theorem checks75_7 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 15 6409 896 = true := by decide +kernel
-private theorem checks75_8 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 19227 5 1024 = true := by decide +kernel
-private theorem checks75_9 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 663 145 1152 = true := by decide +kernel
-private theorem checks75_10 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 1131 85 1280 = true := by decide +kernel
-private theorem checks75_11 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 39 2465 1408 = true := by decide +kernel
-private theorem checks75_12 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 1479 65 1536 = true := by decide +kernel
-private theorem checks75_13 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 51 1885 1664 = true := by decide +kernel
-private theorem checks75_14 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 87 1105 1792 = true := by decide +kernel
-private theorem checks75_15 : treeCheck (wordAtPacked (treePackedData 75)) [37,41,53,61,73,101,113] 3 32045 1920 = true := by decide +kernel
+private theorem checks75 :
+    (treeCheckChunks (wordAtPacked (treePackedData 75)) 4 [5,13,17,29,37,41,53,61,73,101,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found75 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 75 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,73,101,113]) (single := 19) (word := wordAtPacked (treePackedData 75))
@@ -2157,25 +2151,13 @@ private theorem found75 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks75_0, checks75_1⟩, treeCheck_cons.mpr ⟨checks75_2, checks75_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks75_4, checks75_5⟩, treeCheck_cons.mpr ⟨checks75_6, checks75_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks75_8, checks75_9⟩, treeCheck_cons.mpr ⟨checks75_10, checks75_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks75_12, checks75_13⟩, treeCheck_cons.mpr ⟨checks75_14, checks75_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks75
   · decide +kernel
 
-private theorem checks76_0 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 96135 1 0 = true := by decide +kernel
-private theorem checks76_1 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 3315 29 128 = true := by decide +kernel
-private theorem checks76_2 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 5655 17 256 = true := by decide +kernel
-private theorem checks76_3 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 195 493 384 = true := by decide +kernel
-private theorem checks76_4 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 7395 13 512 = true := by decide +kernel
-private theorem checks76_5 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 255 377 640 = true := by decide +kernel
-private theorem checks76_6 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 435 221 768 = true := by decide +kernel
-private theorem checks76_7 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 15 6409 896 = true := by decide +kernel
-private theorem checks76_8 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 19227 5 1024 = true := by decide +kernel
-private theorem checks76_9 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 663 145 1152 = true := by decide +kernel
-private theorem checks76_10 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 1131 85 1280 = true := by decide +kernel
-private theorem checks76_11 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 39 2465 1408 = true := by decide +kernel
-private theorem checks76_12 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 1479 65 1536 = true := by decide +kernel
-private theorem checks76_13 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 51 1885 1664 = true := by decide +kernel
-private theorem checks76_14 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 87 1105 1792 = true := by decide +kernel
-private theorem checks76_15 : treeCheck (wordAtPacked (treePackedData 76)) [37,41,53,61,73,89,97] 3 32045 1920 = true := by decide +kernel
+private theorem checks76 :
+    (treeCheckChunks (wordAtPacked (treePackedData 76)) 4 [5,13,17,29,37,41,53,61,73,89,97] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found76 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 76 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,73,89,97]) (single := 69) (word := wordAtPacked (treePackedData 76))
@@ -2184,25 +2166,13 @@ private theorem found76 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks76_0, checks76_1⟩, treeCheck_cons.mpr ⟨checks76_2, checks76_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks76_4, checks76_5⟩, treeCheck_cons.mpr ⟨checks76_6, checks76_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks76_8, checks76_9⟩, treeCheck_cons.mpr ⟨checks76_10, checks76_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks76_12, checks76_13⟩, treeCheck_cons.mpr ⟨checks76_14, checks76_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks76
   · decide +kernel
 
-private theorem checks77_0 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 96135 1 0 = true := by decide +kernel
-private theorem checks77_1 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 3315 29 128 = true := by decide +kernel
-private theorem checks77_2 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 5655 17 256 = true := by decide +kernel
-private theorem checks77_3 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 195 493 384 = true := by decide +kernel
-private theorem checks77_4 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 7395 13 512 = true := by decide +kernel
-private theorem checks77_5 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 255 377 640 = true := by decide +kernel
-private theorem checks77_6 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 435 221 768 = true := by decide +kernel
-private theorem checks77_7 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 15 6409 896 = true := by decide +kernel
-private theorem checks77_8 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 19227 5 1024 = true := by decide +kernel
-private theorem checks77_9 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 663 145 1152 = true := by decide +kernel
-private theorem checks77_10 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 1131 85 1280 = true := by decide +kernel
-private theorem checks77_11 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 39 2465 1408 = true := by decide +kernel
-private theorem checks77_12 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 1479 65 1536 = true := by decide +kernel
-private theorem checks77_13 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 51 1885 1664 = true := by decide +kernel
-private theorem checks77_14 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 87 1105 1792 = true := by decide +kernel
-private theorem checks77_15 : treeCheck (wordAtPacked (treePackedData 77)) [37,41,53,89,97,101,109] 3 32045 1920 = true := by decide +kernel
+private theorem checks77 :
+    (treeCheckChunks (wordAtPacked (treePackedData 77)) 4 [5,13,17,29,37,41,53,89,97,101,109] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found77 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 77 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,89,97,101,109]) (single := 6) (word := wordAtPacked (treePackedData 77))
@@ -2211,25 +2181,13 @@ private theorem found77 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks77_0, checks77_1⟩, treeCheck_cons.mpr ⟨checks77_2, checks77_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks77_4, checks77_5⟩, treeCheck_cons.mpr ⟨checks77_6, checks77_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks77_8, checks77_9⟩, treeCheck_cons.mpr ⟨checks77_10, checks77_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks77_12, checks77_13⟩, treeCheck_cons.mpr ⟨checks77_14, checks77_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks77
   · decide +kernel
 
-private theorem checks78_0 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 96135 1 0 = true := by decide +kernel
-private theorem checks78_1 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 3315 29 128 = true := by decide +kernel
-private theorem checks78_2 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 5655 17 256 = true := by decide +kernel
-private theorem checks78_3 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 195 493 384 = true := by decide +kernel
-private theorem checks78_4 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 7395 13 512 = true := by decide +kernel
-private theorem checks78_5 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 255 377 640 = true := by decide +kernel
-private theorem checks78_6 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 435 221 768 = true := by decide +kernel
-private theorem checks78_7 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 15 6409 896 = true := by decide +kernel
-private theorem checks78_8 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 19227 5 1024 = true := by decide +kernel
-private theorem checks78_9 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 663 145 1152 = true := by decide +kernel
-private theorem checks78_10 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 1131 85 1280 = true := by decide +kernel
-private theorem checks78_11 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 39 2465 1408 = true := by decide +kernel
-private theorem checks78_12 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 1479 65 1536 = true := by decide +kernel
-private theorem checks78_13 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 51 1885 1664 = true := by decide +kernel
-private theorem checks78_14 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 87 1105 1792 = true := by decide +kernel
-private theorem checks78_15 : treeCheck (wordAtPacked (treePackedData 78)) [37,41,53,61,73,149,157] 3 32045 1920 = true := by decide +kernel
+private theorem checks78 :
+    (treeCheckChunks (wordAtPacked (treePackedData 78)) 4 [5,13,17,29,37,41,53,61,73,149,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found78 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 78 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,73,149,157]) (single := 52) (word := wordAtPacked (treePackedData 78))
@@ -2238,25 +2196,13 @@ private theorem found78 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks78_0, checks78_1⟩, treeCheck_cons.mpr ⟨checks78_2, checks78_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks78_4, checks78_5⟩, treeCheck_cons.mpr ⟨checks78_6, checks78_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks78_8, checks78_9⟩, treeCheck_cons.mpr ⟨checks78_10, checks78_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks78_12, checks78_13⟩, treeCheck_cons.mpr ⟨checks78_14, checks78_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks78
   · decide +kernel
 
-private theorem checks79_0 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 96135 1 0 = true := by decide +kernel
-private theorem checks79_1 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 3315 29 128 = true := by decide +kernel
-private theorem checks79_2 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 5655 17 256 = true := by decide +kernel
-private theorem checks79_3 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 195 493 384 = true := by decide +kernel
-private theorem checks79_4 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 7395 13 512 = true := by decide +kernel
-private theorem checks79_5 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 255 377 640 = true := by decide +kernel
-private theorem checks79_6 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 435 221 768 = true := by decide +kernel
-private theorem checks79_7 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 15 6409 896 = true := by decide +kernel
-private theorem checks79_8 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 19227 5 1024 = true := by decide +kernel
-private theorem checks79_9 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 663 145 1152 = true := by decide +kernel
-private theorem checks79_10 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 1131 85 1280 = true := by decide +kernel
-private theorem checks79_11 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 39 2465 1408 = true := by decide +kernel
-private theorem checks79_12 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 1479 65 1536 = true := by decide +kernel
-private theorem checks79_13 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 51 1885 1664 = true := by decide +kernel
-private theorem checks79_14 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 87 1105 1792 = true := by decide +kernel
-private theorem checks79_15 : treeCheck (wordAtPacked (treePackedData 79)) [37,41,53,61,97,101,109] 3 32045 1920 = true := by decide +kernel
+private theorem checks79 :
+    (treeCheckChunks (wordAtPacked (treePackedData 79)) 4 [5,13,17,29,37,41,53,61,97,101,109] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found79 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 79 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,97,101,109]) (single := 6) (word := wordAtPacked (treePackedData 79))
@@ -2265,25 +2211,13 @@ private theorem found79 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks79_0, checks79_1⟩, treeCheck_cons.mpr ⟨checks79_2, checks79_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks79_4, checks79_5⟩, treeCheck_cons.mpr ⟨checks79_6, checks79_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks79_8, checks79_9⟩, treeCheck_cons.mpr ⟨checks79_10, checks79_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks79_12, checks79_13⟩, treeCheck_cons.mpr ⟨checks79_14, checks79_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks79
   · decide +kernel
 
-private theorem checks80_0 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 96135 1 0 = true := by decide +kernel
-private theorem checks80_1 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 3315 29 128 = true := by decide +kernel
-private theorem checks80_2 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 5655 17 256 = true := by decide +kernel
-private theorem checks80_3 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 195 493 384 = true := by decide +kernel
-private theorem checks80_4 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 7395 13 512 = true := by decide +kernel
-private theorem checks80_5 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 255 377 640 = true := by decide +kernel
-private theorem checks80_6 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 435 221 768 = true := by decide +kernel
-private theorem checks80_7 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 15 6409 896 = true := by decide +kernel
-private theorem checks80_8 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 19227 5 1024 = true := by decide +kernel
-private theorem checks80_9 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 663 145 1152 = true := by decide +kernel
-private theorem checks80_10 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 1131 85 1280 = true := by decide +kernel
-private theorem checks80_11 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 39 2465 1408 = true := by decide +kernel
-private theorem checks80_12 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 1479 65 1536 = true := by decide +kernel
-private theorem checks80_13 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 51 1885 1664 = true := by decide +kernel
-private theorem checks80_14 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 87 1105 1792 = true := by decide +kernel
-private theorem checks80_15 : treeCheck (wordAtPacked (treePackedData 80)) [37,41,53,89,101,137,157] 3 32045 1920 = true := by decide +kernel
+private theorem checks80 :
+    (treeCheckChunks (wordAtPacked (treePackedData 80)) 4 [5,13,17,29,37,41,53,89,101,137,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found80 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 80 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,89,101,137,157]) (single := 52) (word := wordAtPacked (treePackedData 80))
@@ -2292,25 +2226,13 @@ private theorem found80 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks80_0, checks80_1⟩, treeCheck_cons.mpr ⟨checks80_2, checks80_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks80_4, checks80_5⟩, treeCheck_cons.mpr ⟨checks80_6, checks80_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks80_8, checks80_9⟩, treeCheck_cons.mpr ⟨checks80_10, checks80_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks80_12, checks80_13⟩, treeCheck_cons.mpr ⟨checks80_14, checks80_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks80
   · decide +kernel
 
-private theorem checks81_0 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 96135 1 0 = true := by decide +kernel
-private theorem checks81_1 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 3315 29 128 = true := by decide +kernel
-private theorem checks81_2 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 5655 17 256 = true := by decide +kernel
-private theorem checks81_3 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 195 493 384 = true := by decide +kernel
-private theorem checks81_4 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 7395 13 512 = true := by decide +kernel
-private theorem checks81_5 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 255 377 640 = true := by decide +kernel
-private theorem checks81_6 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 435 221 768 = true := by decide +kernel
-private theorem checks81_7 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 15 6409 896 = true := by decide +kernel
-private theorem checks81_8 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 19227 5 1024 = true := by decide +kernel
-private theorem checks81_9 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 663 145 1152 = true := by decide +kernel
-private theorem checks81_10 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 1131 85 1280 = true := by decide +kernel
-private theorem checks81_11 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 39 2465 1408 = true := by decide +kernel
-private theorem checks81_12 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 1479 65 1536 = true := by decide +kernel
-private theorem checks81_13 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 51 1885 1664 = true := by decide +kernel
-private theorem checks81_14 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 87 1105 1792 = true := by decide +kernel
-private theorem checks81_15 : treeCheck (wordAtPacked (treePackedData 81)) [37,53,61,89,101,109,157] 3 32045 1920 = true := by decide +kernel
+private theorem checks81 :
+    (treeCheckChunks (wordAtPacked (treePackedData 81)) 4 [5,13,17,29,37,53,61,89,101,109,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found81 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 81 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,53,61,89,101,109,157]) (single := 3) (word := wordAtPacked (treePackedData 81))
@@ -2319,25 +2241,13 @@ private theorem found81 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks81_0, checks81_1⟩, treeCheck_cons.mpr ⟨checks81_2, checks81_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks81_4, checks81_5⟩, treeCheck_cons.mpr ⟨checks81_6, checks81_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks81_8, checks81_9⟩, treeCheck_cons.mpr ⟨checks81_10, checks81_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks81_12, checks81_13⟩, treeCheck_cons.mpr ⟨checks81_14, checks81_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks81
   · decide +kernel
 
-private theorem checks82_0 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 96135 1 0 = true := by decide +kernel
-private theorem checks82_1 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 3315 29 128 = true := by decide +kernel
-private theorem checks82_2 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 5655 17 256 = true := by decide +kernel
-private theorem checks82_3 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 195 493 384 = true := by decide +kernel
-private theorem checks82_4 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 7395 13 512 = true := by decide +kernel
-private theorem checks82_5 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 255 377 640 = true := by decide +kernel
-private theorem checks82_6 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 435 221 768 = true := by decide +kernel
-private theorem checks82_7 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 15 6409 896 = true := by decide +kernel
-private theorem checks82_8 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 19227 5 1024 = true := by decide +kernel
-private theorem checks82_9 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 663 145 1152 = true := by decide +kernel
-private theorem checks82_10 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 1131 85 1280 = true := by decide +kernel
-private theorem checks82_11 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 39 2465 1408 = true := by decide +kernel
-private theorem checks82_12 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 1479 65 1536 = true := by decide +kernel
-private theorem checks82_13 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 51 1885 1664 = true := by decide +kernel
-private theorem checks82_14 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 87 1105 1792 = true := by decide +kernel
-private theorem checks82_15 : treeCheck (wordAtPacked (treePackedData 82)) [37,41,53,73,97,109,137] 3 32045 1920 = true := by decide +kernel
+private theorem checks82 :
+    (treeCheckChunks (wordAtPacked (treePackedData 82)) 4 [5,13,17,29,37,41,53,73,97,109,137] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found82 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 82 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,73,97,109,137]) (single := 56) (word := wordAtPacked (treePackedData 82))
@@ -2346,25 +2256,13 @@ private theorem found82 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks82_0, checks82_1⟩, treeCheck_cons.mpr ⟨checks82_2, checks82_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks82_4, checks82_5⟩, treeCheck_cons.mpr ⟨checks82_6, checks82_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks82_8, checks82_9⟩, treeCheck_cons.mpr ⟨checks82_10, checks82_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks82_12, checks82_13⟩, treeCheck_cons.mpr ⟨checks82_14, checks82_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks82
   · decide +kernel
 
-private theorem checks83_0 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 96135 1 0 = true := by decide +kernel
-private theorem checks83_1 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 3315 29 128 = true := by decide +kernel
-private theorem checks83_2 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 5655 17 256 = true := by decide +kernel
-private theorem checks83_3 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 195 493 384 = true := by decide +kernel
-private theorem checks83_4 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 7395 13 512 = true := by decide +kernel
-private theorem checks83_5 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 255 377 640 = true := by decide +kernel
-private theorem checks83_6 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 435 221 768 = true := by decide +kernel
-private theorem checks83_7 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 15 6409 896 = true := by decide +kernel
-private theorem checks83_8 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 19227 5 1024 = true := by decide +kernel
-private theorem checks83_9 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 663 145 1152 = true := by decide +kernel
-private theorem checks83_10 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 1131 85 1280 = true := by decide +kernel
-private theorem checks83_11 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 39 2465 1408 = true := by decide +kernel
-private theorem checks83_12 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 1479 65 1536 = true := by decide +kernel
-private theorem checks83_13 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 51 1885 1664 = true := by decide +kernel
-private theorem checks83_14 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 87 1105 1792 = true := by decide +kernel
-private theorem checks83_15 : treeCheck (wordAtPacked (treePackedData 83)) [37,53,61,73,89,101,109] 3 32045 1920 = true := by decide +kernel
+private theorem checks83 :
+    (treeCheckChunks (wordAtPacked (treePackedData 83)) 4 [5,13,17,29,37,53,61,73,89,101,109] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found83 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 83 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,53,61,73,89,101,109]) (single := 15) (word := wordAtPacked (treePackedData 83))
@@ -2373,25 +2271,13 @@ private theorem found83 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks83_0, checks83_1⟩, treeCheck_cons.mpr ⟨checks83_2, checks83_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks83_4, checks83_5⟩, treeCheck_cons.mpr ⟨checks83_6, checks83_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks83_8, checks83_9⟩, treeCheck_cons.mpr ⟨checks83_10, checks83_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks83_12, checks83_13⟩, treeCheck_cons.mpr ⟨checks83_14, checks83_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks83
   · decide +kernel
 
-private theorem checks84_0 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 96135 1 0 = true := by decide +kernel
-private theorem checks84_1 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 3315 29 128 = true := by decide +kernel
-private theorem checks84_2 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 5655 17 256 = true := by decide +kernel
-private theorem checks84_3 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 195 493 384 = true := by decide +kernel
-private theorem checks84_4 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 7395 13 512 = true := by decide +kernel
-private theorem checks84_5 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 255 377 640 = true := by decide +kernel
-private theorem checks84_6 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 435 221 768 = true := by decide +kernel
-private theorem checks84_7 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 15 6409 896 = true := by decide +kernel
-private theorem checks84_8 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 19227 5 1024 = true := by decide +kernel
-private theorem checks84_9 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 663 145 1152 = true := by decide +kernel
-private theorem checks84_10 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 1131 85 1280 = true := by decide +kernel
-private theorem checks84_11 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 39 2465 1408 = true := by decide +kernel
-private theorem checks84_12 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 1479 65 1536 = true := by decide +kernel
-private theorem checks84_13 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 51 1885 1664 = true := by decide +kernel
-private theorem checks84_14 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 87 1105 1792 = true := by decide +kernel
-private theorem checks84_15 : treeCheck (wordAtPacked (treePackedData 84)) [37,41,53,61,97,109,157] 3 32045 1920 = true := by decide +kernel
+private theorem checks84 :
+    (treeCheckChunks (wordAtPacked (treePackedData 84)) 4 [5,13,17,29,37,41,53,61,97,109,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found84 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 84 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,97,109,157]) (single := 52) (word := wordAtPacked (treePackedData 84))
@@ -2400,25 +2286,13 @@ private theorem found84 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks84_0, checks84_1⟩, treeCheck_cons.mpr ⟨checks84_2, checks84_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks84_4, checks84_5⟩, treeCheck_cons.mpr ⟨checks84_6, checks84_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks84_8, checks84_9⟩, treeCheck_cons.mpr ⟨checks84_10, checks84_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks84_12, checks84_13⟩, treeCheck_cons.mpr ⟨checks84_14, checks84_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks84
   · decide +kernel
 
-private theorem checks85_0 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 96135 1 0 = true := by decide +kernel
-private theorem checks85_1 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 3315 29 128 = true := by decide +kernel
-private theorem checks85_2 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 5655 17 256 = true := by decide +kernel
-private theorem checks85_3 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 195 493 384 = true := by decide +kernel
-private theorem checks85_4 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 7395 13 512 = true := by decide +kernel
-private theorem checks85_5 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 255 377 640 = true := by decide +kernel
-private theorem checks85_6 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 435 221 768 = true := by decide +kernel
-private theorem checks85_7 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 15 6409 896 = true := by decide +kernel
-private theorem checks85_8 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 19227 5 1024 = true := by decide +kernel
-private theorem checks85_9 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 663 145 1152 = true := by decide +kernel
-private theorem checks85_10 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 1131 85 1280 = true := by decide +kernel
-private theorem checks85_11 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 39 2465 1408 = true := by decide +kernel
-private theorem checks85_12 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 1479 65 1536 = true := by decide +kernel
-private theorem checks85_13 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 51 1885 1664 = true := by decide +kernel
-private theorem checks85_14 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 87 1105 1792 = true := by decide +kernel
-private theorem checks85_15 : treeCheck (wordAtPacked (treePackedData 85)) [37,41,73,89,109,137,157] 3 32045 1920 = true := by decide +kernel
+private theorem checks85 :
+    (treeCheckChunks (wordAtPacked (treePackedData 85)) 4 [5,13,17,29,37,41,73,89,109,137,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found85 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 85 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,73,89,109,137,157]) (single := 3) (word := wordAtPacked (treePackedData 85))
@@ -2427,25 +2301,13 @@ private theorem found85 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks85_0, checks85_1⟩, treeCheck_cons.mpr ⟨checks85_2, checks85_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks85_4, checks85_5⟩, treeCheck_cons.mpr ⟨checks85_6, checks85_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks85_8, checks85_9⟩, treeCheck_cons.mpr ⟨checks85_10, checks85_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks85_12, checks85_13⟩, treeCheck_cons.mpr ⟨checks85_14, checks85_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks85
   · decide +kernel
 
-private theorem checks86_0 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 96135 1 0 = true := by decide +kernel
-private theorem checks86_1 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 3315 29 128 = true := by decide +kernel
-private theorem checks86_2 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 5655 17 256 = true := by decide +kernel
-private theorem checks86_3 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 195 493 384 = true := by decide +kernel
-private theorem checks86_4 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 7395 13 512 = true := by decide +kernel
-private theorem checks86_5 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 255 377 640 = true := by decide +kernel
-private theorem checks86_6 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 435 221 768 = true := by decide +kernel
-private theorem checks86_7 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 15 6409 896 = true := by decide +kernel
-private theorem checks86_8 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 19227 5 1024 = true := by decide +kernel
-private theorem checks86_9 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 663 145 1152 = true := by decide +kernel
-private theorem checks86_10 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 1131 85 1280 = true := by decide +kernel
-private theorem checks86_11 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 39 2465 1408 = true := by decide +kernel
-private theorem checks86_12 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 1479 65 1536 = true := by decide +kernel
-private theorem checks86_13 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 51 1885 1664 = true := by decide +kernel
-private theorem checks86_14 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 87 1105 1792 = true := by decide +kernel
-private theorem checks86_15 : treeCheck (wordAtPacked (treePackedData 86)) [37,41,53,61,97,137,157] 3 32045 1920 = true := by decide +kernel
+private theorem checks86 :
+    (treeCheckChunks (wordAtPacked (treePackedData 86)) 4 [5,13,17,29,37,41,53,61,97,137,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found86 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 86 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,97,137,157]) (single := 52) (word := wordAtPacked (treePackedData 86))
@@ -2454,25 +2316,13 @@ private theorem found86 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks86_0, checks86_1⟩, treeCheck_cons.mpr ⟨checks86_2, checks86_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks86_4, checks86_5⟩, treeCheck_cons.mpr ⟨checks86_6, checks86_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks86_8, checks86_9⟩, treeCheck_cons.mpr ⟨checks86_10, checks86_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks86_12, checks86_13⟩, treeCheck_cons.mpr ⟨checks86_14, checks86_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks86
   · decide +kernel
 
-private theorem checks87_0 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 96135 1 0 = true := by decide +kernel
-private theorem checks87_1 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 3315 29 128 = true := by decide +kernel
-private theorem checks87_2 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 5655 17 256 = true := by decide +kernel
-private theorem checks87_3 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 195 493 384 = true := by decide +kernel
-private theorem checks87_4 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 7395 13 512 = true := by decide +kernel
-private theorem checks87_5 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 255 377 640 = true := by decide +kernel
-private theorem checks87_6 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 435 221 768 = true := by decide +kernel
-private theorem checks87_7 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 15 6409 896 = true := by decide +kernel
-private theorem checks87_8 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 19227 5 1024 = true := by decide +kernel
-private theorem checks87_9 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 663 145 1152 = true := by decide +kernel
-private theorem checks87_10 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 1131 85 1280 = true := by decide +kernel
-private theorem checks87_11 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 39 2465 1408 = true := by decide +kernel
-private theorem checks87_12 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 1479 65 1536 = true := by decide +kernel
-private theorem checks87_13 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 51 1885 1664 = true := by decide +kernel
-private theorem checks87_14 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 87 1105 1792 = true := by decide +kernel
-private theorem checks87_15 : treeCheck (wordAtPacked (treePackedData 87)) [37,41,53,73,89,97,109] 3 32045 1920 = true := by decide +kernel
+private theorem checks87 :
+    (treeCheckChunks (wordAtPacked (treePackedData 87)) 4 [5,13,17,29,37,41,53,73,89,97,109] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found87 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 87 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,73,89,97,109]) (single := 3) (word := wordAtPacked (treePackedData 87))
@@ -2481,25 +2331,13 @@ private theorem found87 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks87_0, checks87_1⟩, treeCheck_cons.mpr ⟨checks87_2, checks87_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks87_4, checks87_5⟩, treeCheck_cons.mpr ⟨checks87_6, checks87_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks87_8, checks87_9⟩, treeCheck_cons.mpr ⟨checks87_10, checks87_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks87_12, checks87_13⟩, treeCheck_cons.mpr ⟨checks87_14, checks87_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks87
   · decide +kernel
 
-private theorem checks88_0 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 96135 1 0 = true := by decide +kernel
-private theorem checks88_1 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 3315 29 128 = true := by decide +kernel
-private theorem checks88_2 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 5655 17 256 = true := by decide +kernel
-private theorem checks88_3 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 195 493 384 = true := by decide +kernel
-private theorem checks88_4 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 7395 13 512 = true := by decide +kernel
-private theorem checks88_5 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 255 377 640 = true := by decide +kernel
-private theorem checks88_6 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 435 221 768 = true := by decide +kernel
-private theorem checks88_7 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 15 6409 896 = true := by decide +kernel
-private theorem checks88_8 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 19227 5 1024 = true := by decide +kernel
-private theorem checks88_9 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 663 145 1152 = true := by decide +kernel
-private theorem checks88_10 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 1131 85 1280 = true := by decide +kernel
-private theorem checks88_11 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 39 2465 1408 = true := by decide +kernel
-private theorem checks88_12 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 1479 65 1536 = true := by decide +kernel
-private theorem checks88_13 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 51 1885 1664 = true := by decide +kernel
-private theorem checks88_14 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 87 1105 1792 = true := by decide +kernel
-private theorem checks88_15 : treeCheck (wordAtPacked (treePackedData 88)) [37,41,53,61,73,97,109] 3 32045 1920 = true := by decide +kernel
+private theorem checks88 :
+    (treeCheckChunks (wordAtPacked (treePackedData 88)) 4 [5,13,17,29,37,41,53,61,73,97,109] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found88 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 88 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,73,97,109]) (single := 66) (word := wordAtPacked (treePackedData 88))
@@ -2508,25 +2346,13 @@ private theorem found88 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks88_0, checks88_1⟩, treeCheck_cons.mpr ⟨checks88_2, checks88_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks88_4, checks88_5⟩, treeCheck_cons.mpr ⟨checks88_6, checks88_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks88_8, checks88_9⟩, treeCheck_cons.mpr ⟨checks88_10, checks88_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks88_12, checks88_13⟩, treeCheck_cons.mpr ⟨checks88_14, checks88_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks88
   · decide +kernel
 
-private theorem checks89_0 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 96135 1 0 = true := by decide +kernel
-private theorem checks89_1 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 3315 29 128 = true := by decide +kernel
-private theorem checks89_2 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 5655 17 256 = true := by decide +kernel
-private theorem checks89_3 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 195 493 384 = true := by decide +kernel
-private theorem checks89_4 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 7395 13 512 = true := by decide +kernel
-private theorem checks89_5 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 255 377 640 = true := by decide +kernel
-private theorem checks89_6 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 435 221 768 = true := by decide +kernel
-private theorem checks89_7 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 15 6409 896 = true := by decide +kernel
-private theorem checks89_8 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 19227 5 1024 = true := by decide +kernel
-private theorem checks89_9 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 663 145 1152 = true := by decide +kernel
-private theorem checks89_10 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 1131 85 1280 = true := by decide +kernel
-private theorem checks89_11 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 39 2465 1408 = true := by decide +kernel
-private theorem checks89_12 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 1479 65 1536 = true := by decide +kernel
-private theorem checks89_13 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 51 1885 1664 = true := by decide +kernel
-private theorem checks89_14 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 87 1105 1792 = true := by decide +kernel
-private theorem checks89_15 : treeCheck (wordAtPacked (treePackedData 89)) [37,41,53,89,97,101,113] 3 32045 1920 = true := by decide +kernel
+private theorem checks89 :
+    (treeCheckChunks (wordAtPacked (treePackedData 89)) 4 [5,13,17,29,37,41,53,89,97,101,113] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found89 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 89 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,89,97,101,113]) (single := 14) (word := wordAtPacked (treePackedData 89))
@@ -2535,25 +2361,13 @@ private theorem found89 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks89_0, checks89_1⟩, treeCheck_cons.mpr ⟨checks89_2, checks89_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks89_4, checks89_5⟩, treeCheck_cons.mpr ⟨checks89_6, checks89_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks89_8, checks89_9⟩, treeCheck_cons.mpr ⟨checks89_10, checks89_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks89_12, checks89_13⟩, treeCheck_cons.mpr ⟨checks89_14, checks89_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks89
   · decide +kernel
 
-private theorem checks90_0 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 96135 1 0 = true := by decide +kernel
-private theorem checks90_1 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 3315 29 128 = true := by decide +kernel
-private theorem checks90_2 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 5655 17 256 = true := by decide +kernel
-private theorem checks90_3 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 195 493 384 = true := by decide +kernel
-private theorem checks90_4 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 7395 13 512 = true := by decide +kernel
-private theorem checks90_5 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 255 377 640 = true := by decide +kernel
-private theorem checks90_6 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 435 221 768 = true := by decide +kernel
-private theorem checks90_7 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 15 6409 896 = true := by decide +kernel
-private theorem checks90_8 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 19227 5 1024 = true := by decide +kernel
-private theorem checks90_9 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 663 145 1152 = true := by decide +kernel
-private theorem checks90_10 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 1131 85 1280 = true := by decide +kernel
-private theorem checks90_11 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 39 2465 1408 = true := by decide +kernel
-private theorem checks90_12 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 1479 65 1536 = true := by decide +kernel
-private theorem checks90_13 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 51 1885 1664 = true := by decide +kernel
-private theorem checks90_14 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 87 1105 1792 = true := by decide +kernel
-private theorem checks90_15 : treeCheck (wordAtPacked (treePackedData 90)) [37,41,53,73,97,149,157] 3 32045 1920 = true := by decide +kernel
+private theorem checks90 :
+    (treeCheckChunks (wordAtPacked (treePackedData 90)) 4 [5,13,17,29,37,41,53,73,97,149,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found90 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 90 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,73,97,149,157]) (single := 52) (word := wordAtPacked (treePackedData 90))
@@ -2562,41 +2376,13 @@ private theorem found90 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks90_0, checks90_1⟩, treeCheck_cons.mpr ⟨checks90_2, checks90_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks90_4, checks90_5⟩, treeCheck_cons.mpr ⟨checks90_6, checks90_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks90_8, checks90_9⟩, treeCheck_cons.mpr ⟨checks90_10, checks90_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks90_12, checks90_13⟩, treeCheck_cons.mpr ⟨checks90_14, checks90_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks90
   · decide +kernel
 
-private theorem checks91_0 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 3556995 1 0 = true := by decide +kernel
-private theorem checks91_1 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 96135 37 128 = true := by decide +kernel
-private theorem checks91_2 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 122655 29 256 = true := by decide +kernel
-private theorem checks91_3 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 3315 1073 384 = true := by decide +kernel
-private theorem checks91_4 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 209235 17 512 = true := by decide +kernel
-private theorem checks91_5 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 5655 629 640 = true := by decide +kernel
-private theorem checks91_6 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 7215 493 768 = true := by decide +kernel
-private theorem checks91_7 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 195 18241 896 = true := by decide +kernel
-private theorem checks91_8 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 273615 13 1024 = true := by decide +kernel
-private theorem checks91_9 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 7395 481 1152 = true := by decide +kernel
-private theorem checks91_10 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 9435 377 1280 = true := by decide +kernel
-private theorem checks91_11 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 255 13949 1408 = true := by decide +kernel
-private theorem checks91_12 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 16095 221 1536 = true := by decide +kernel
-private theorem checks91_13 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 435 8177 1664 = true := by decide +kernel
-private theorem checks91_14 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 555 6409 1792 = true := by decide +kernel
-private theorem checks91_15 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 15 237133 1920 = true := by decide +kernel
-private theorem checks91_16 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 711399 5 2048 = true := by decide +kernel
-private theorem checks91_17 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 19227 185 2176 = true := by decide +kernel
-private theorem checks91_18 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 24531 145 2304 = true := by decide +kernel
-private theorem checks91_19 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 663 5365 2432 = true := by decide +kernel
-private theorem checks91_20 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 41847 85 2560 = true := by decide +kernel
-private theorem checks91_21 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 1131 3145 2688 = true := by decide +kernel
-private theorem checks91_22 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 1443 2465 2816 = true := by decide +kernel
-private theorem checks91_23 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 39 91205 2944 = true := by decide +kernel
-private theorem checks91_24 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 54723 65 3072 = true := by decide +kernel
-private theorem checks91_25 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 1479 2405 3200 = true := by decide +kernel
-private theorem checks91_26 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 1887 1885 3328 = true := by decide +kernel
-private theorem checks91_27 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 51 69745 3456 = true := by decide +kernel
-private theorem checks91_28 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 3219 1105 3584 = true := by decide +kernel
-private theorem checks91_29 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 87 40885 3712 = true := by decide +kernel
-private theorem checks91_30 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 111 32045 3840 = true := by decide +kernel
-private theorem checks91_31 : treeCheck (wordAtPacked (treePackedData 91)) [41,53,61,73,89,137,157] 3 1185665 3968 = true := by decide +kernel
+private theorem checks91 :
+    (treeCheckChunks (wordAtPacked (treePackedData 91)) 5 [5,13,17,29,37,41,53,61,73,89,137,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found91 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 91 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,73,89,137,157]) (single := 3) (word := wordAtPacked (treePackedData 91))
@@ -2605,25 +2391,13 @@ private theorem found91 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks91_0, checks91_1⟩, treeCheck_cons.mpr ⟨checks91_2, checks91_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks91_4, checks91_5⟩, treeCheck_cons.mpr ⟨checks91_6, checks91_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks91_8, checks91_9⟩, treeCheck_cons.mpr ⟨checks91_10, checks91_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks91_12, checks91_13⟩, treeCheck_cons.mpr ⟨checks91_14, checks91_15⟩⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks91_16, checks91_17⟩, treeCheck_cons.mpr ⟨checks91_18, checks91_19⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks91_20, checks91_21⟩, treeCheck_cons.mpr ⟨checks91_22, checks91_23⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks91_24, checks91_25⟩, treeCheck_cons.mpr ⟨checks91_26, checks91_27⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks91_28, checks91_29⟩, treeCheck_cons.mpr ⟨checks91_30, checks91_31⟩⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks91
   · decide +kernel
 
-private theorem checks92_0 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 122655 1 0 = true := by decide +kernel
-private theorem checks92_1 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 3315 37 128 = true := by decide +kernel
-private theorem checks92_2 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 7215 17 256 = true := by decide +kernel
-private theorem checks92_3 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 195 629 384 = true := by decide +kernel
-private theorem checks92_4 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 9435 13 512 = true := by decide +kernel
-private theorem checks92_5 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 255 481 640 = true := by decide +kernel
-private theorem checks92_6 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 555 221 768 = true := by decide +kernel
-private theorem checks92_7 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 15 8177 896 = true := by decide +kernel
-private theorem checks92_8 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 24531 5 1024 = true := by decide +kernel
-private theorem checks92_9 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 663 185 1152 = true := by decide +kernel
-private theorem checks92_10 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 1443 85 1280 = true := by decide +kernel
-private theorem checks92_11 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 39 3145 1408 = true := by decide +kernel
-private theorem checks92_12 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 1887 65 1536 = true := by decide +kernel
-private theorem checks92_13 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 51 2405 1664 = true := by decide +kernel
-private theorem checks92_14 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 111 1105 1792 = true := by decide +kernel
-private theorem checks92_15 : treeCheck (wordAtPacked (treePackedData 92)) [41,53,73,97,109,137,157] 3 40885 1920 = true := by decide +kernel
+private theorem checks92 :
+    (treeCheckChunks (wordAtPacked (treePackedData 92)) 4 [5,13,17,37,41,53,73,97,109,137,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found92 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 92 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,37,41,53,73,97,109,137,157]) (single := 71) (word := wordAtPacked (treePackedData 92))
@@ -2632,41 +2406,13 @@ private theorem found92 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks92_0, checks92_1⟩, treeCheck_cons.mpr ⟨checks92_2, checks92_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks92_4, checks92_5⟩, treeCheck_cons.mpr ⟨checks92_6, checks92_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks92_8, checks92_9⟩, treeCheck_cons.mpr ⟨checks92_10, checks92_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks92_12, checks92_13⟩, treeCheck_cons.mpr ⟨checks92_14, checks92_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks92
   · decide +kernel
 
-private theorem checks93_0 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 3556995 1 0 = true := by decide +kernel
-private theorem checks93_1 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 96135 37 128 = true := by decide +kernel
-private theorem checks93_2 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 122655 29 256 = true := by decide +kernel
-private theorem checks93_3 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 3315 1073 384 = true := by decide +kernel
-private theorem checks93_4 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 209235 17 512 = true := by decide +kernel
-private theorem checks93_5 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 5655 629 640 = true := by decide +kernel
-private theorem checks93_6 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 7215 493 768 = true := by decide +kernel
-private theorem checks93_7 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 195 18241 896 = true := by decide +kernel
-private theorem checks93_8 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 273615 13 1024 = true := by decide +kernel
-private theorem checks93_9 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 7395 481 1152 = true := by decide +kernel
-private theorem checks93_10 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 9435 377 1280 = true := by decide +kernel
-private theorem checks93_11 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 255 13949 1408 = true := by decide +kernel
-private theorem checks93_12 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 16095 221 1536 = true := by decide +kernel
-private theorem checks93_13 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 435 8177 1664 = true := by decide +kernel
-private theorem checks93_14 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 555 6409 1792 = true := by decide +kernel
-private theorem checks93_15 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 15 237133 1920 = true := by decide +kernel
-private theorem checks93_16 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 711399 5 2048 = true := by decide +kernel
-private theorem checks93_17 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 19227 185 2176 = true := by decide +kernel
-private theorem checks93_18 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 24531 145 2304 = true := by decide +kernel
-private theorem checks93_19 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 663 5365 2432 = true := by decide +kernel
-private theorem checks93_20 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 41847 85 2560 = true := by decide +kernel
-private theorem checks93_21 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 1131 3145 2688 = true := by decide +kernel
-private theorem checks93_22 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 1443 2465 2816 = true := by decide +kernel
-private theorem checks93_23 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 39 91205 2944 = true := by decide +kernel
-private theorem checks93_24 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 54723 65 3072 = true := by decide +kernel
-private theorem checks93_25 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 1479 2405 3200 = true := by decide +kernel
-private theorem checks93_26 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 1887 1885 3328 = true := by decide +kernel
-private theorem checks93_27 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 51 69745 3456 = true := by decide +kernel
-private theorem checks93_28 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 3219 1105 3584 = true := by decide +kernel
-private theorem checks93_29 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 87 40885 3712 = true := by decide +kernel
-private theorem checks93_30 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 111 32045 3840 = true := by decide +kernel
-private theorem checks93_31 : treeCheck (wordAtPacked (treePackedData 93)) [41,53,61,101,109,113,137] 3 1185665 3968 = true := by decide +kernel
+private theorem checks93 :
+    (treeCheckChunks (wordAtPacked (treePackedData 93)) 5 [5,13,17,29,37,41,53,61,101,109,113,137] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found93 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 93 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,101,109,113,137]) (single := 3) (word := wordAtPacked (treePackedData 93))
@@ -2675,25 +2421,13 @@ private theorem found93 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks93_0, checks93_1⟩, treeCheck_cons.mpr ⟨checks93_2, checks93_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks93_4, checks93_5⟩, treeCheck_cons.mpr ⟨checks93_6, checks93_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks93_8, checks93_9⟩, treeCheck_cons.mpr ⟨checks93_10, checks93_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks93_12, checks93_13⟩, treeCheck_cons.mpr ⟨checks93_14, checks93_15⟩⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks93_16, checks93_17⟩, treeCheck_cons.mpr ⟨checks93_18, checks93_19⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks93_20, checks93_21⟩, treeCheck_cons.mpr ⟨checks93_22, checks93_23⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks93_24, checks93_25⟩, treeCheck_cons.mpr ⟨checks93_26, checks93_27⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks93_28, checks93_29⟩, treeCheck_cons.mpr ⟨checks93_30, checks93_31⟩⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks93
   · decide +kernel
 
-private theorem checks94_0 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 96135 1 0 = true := by decide +kernel
-private theorem checks94_1 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 3315 29 128 = true := by decide +kernel
-private theorem checks94_2 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 5655 17 256 = true := by decide +kernel
-private theorem checks94_3 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 195 493 384 = true := by decide +kernel
-private theorem checks94_4 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 7395 13 512 = true := by decide +kernel
-private theorem checks94_5 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 255 377 640 = true := by decide +kernel
-private theorem checks94_6 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 435 221 768 = true := by decide +kernel
-private theorem checks94_7 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 15 6409 896 = true := by decide +kernel
-private theorem checks94_8 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 19227 5 1024 = true := by decide +kernel
-private theorem checks94_9 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 663 145 1152 = true := by decide +kernel
-private theorem checks94_10 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 1131 85 1280 = true := by decide +kernel
-private theorem checks94_11 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 39 2465 1408 = true := by decide +kernel
-private theorem checks94_12 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 1479 65 1536 = true := by decide +kernel
-private theorem checks94_13 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 51 1885 1664 = true := by decide +kernel
-private theorem checks94_14 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 87 1105 1792 = true := by decide +kernel
-private theorem checks94_15 : treeCheck (wordAtPacked (treePackedData 94)) [37,41,53,61,101,113,157] 3 32045 1920 = true := by decide +kernel
+private theorem checks94 :
+    (treeCheckChunks (wordAtPacked (treePackedData 94)) 4 [5,13,17,29,37,41,53,61,101,113,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found94 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 94 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,101,113,157]) (single := 61) (word := wordAtPacked (treePackedData 94))
@@ -2702,25 +2436,13 @@ private theorem found94 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks94_0, checks94_1⟩, treeCheck_cons.mpr ⟨checks94_2, checks94_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks94_4, checks94_5⟩, treeCheck_cons.mpr ⟨checks94_6, checks94_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks94_8, checks94_9⟩, treeCheck_cons.mpr ⟨checks94_10, checks94_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks94_12, checks94_13⟩, treeCheck_cons.mpr ⟨checks94_14, checks94_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks94
   · decide +kernel
 
-private theorem checks95_0 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 96135 1 0 = true := by decide +kernel
-private theorem checks95_1 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 3315 29 128 = true := by decide +kernel
-private theorem checks95_2 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 5655 17 256 = true := by decide +kernel
-private theorem checks95_3 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 195 493 384 = true := by decide +kernel
-private theorem checks95_4 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 7395 13 512 = true := by decide +kernel
-private theorem checks95_5 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 255 377 640 = true := by decide +kernel
-private theorem checks95_6 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 435 221 768 = true := by decide +kernel
-private theorem checks95_7 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 15 6409 896 = true := by decide +kernel
-private theorem checks95_8 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 19227 5 1024 = true := by decide +kernel
-private theorem checks95_9 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 663 145 1152 = true := by decide +kernel
-private theorem checks95_10 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 1131 85 1280 = true := by decide +kernel
-private theorem checks95_11 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 39 2465 1408 = true := by decide +kernel
-private theorem checks95_12 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 1479 65 1536 = true := by decide +kernel
-private theorem checks95_13 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 51 1885 1664 = true := by decide +kernel
-private theorem checks95_14 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 87 1105 1792 = true := by decide +kernel
-private theorem checks95_15 : treeCheck (wordAtPacked (treePackedData 95)) [37,61,97,101,113,137,157] 3 32045 1920 = true := by decide +kernel
+private theorem checks95 :
+    (treeCheckChunks (wordAtPacked (treePackedData 95)) 4 [5,13,17,29,37,61,97,101,113,137,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found95 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 95 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,61,97,101,113,137,157]) (single := 3) (word := wordAtPacked (treePackedData 95))
@@ -2729,25 +2451,13 @@ private theorem found95 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks95_0, checks95_1⟩, treeCheck_cons.mpr ⟨checks95_2, checks95_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks95_4, checks95_5⟩, treeCheck_cons.mpr ⟨checks95_6, checks95_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks95_8, checks95_9⟩, treeCheck_cons.mpr ⟨checks95_10, checks95_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks95_12, checks95_13⟩, treeCheck_cons.mpr ⟨checks95_14, checks95_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks95
   · decide +kernel
 
-private theorem checks96_0 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 96135 1 0 = true := by decide +kernel
-private theorem checks96_1 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 3315 29 128 = true := by decide +kernel
-private theorem checks96_2 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 5655 17 256 = true := by decide +kernel
-private theorem checks96_3 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 195 493 384 = true := by decide +kernel
-private theorem checks96_4 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 7395 13 512 = true := by decide +kernel
-private theorem checks96_5 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 255 377 640 = true := by decide +kernel
-private theorem checks96_6 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 435 221 768 = true := by decide +kernel
-private theorem checks96_7 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 15 6409 896 = true := by decide +kernel
-private theorem checks96_8 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 19227 5 1024 = true := by decide +kernel
-private theorem checks96_9 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 663 145 1152 = true := by decide +kernel
-private theorem checks96_10 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 1131 85 1280 = true := by decide +kernel
-private theorem checks96_11 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 39 2465 1408 = true := by decide +kernel
-private theorem checks96_12 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 1479 65 1536 = true := by decide +kernel
-private theorem checks96_13 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 51 1885 1664 = true := by decide +kernel
-private theorem checks96_14 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 87 1105 1792 = true := by decide +kernel
-private theorem checks96_15 : treeCheck (wordAtPacked (treePackedData 96)) [37,41,61,89,101,109,149] 3 32045 1920 = true := by decide +kernel
+private theorem checks96 :
+    (treeCheckChunks (wordAtPacked (treePackedData 96)) 4 [5,13,17,29,37,41,61,89,101,109,149] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found96 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 96 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,61,89,101,109,149]) (single := 52) (word := wordAtPacked (treePackedData 96))
@@ -2756,41 +2466,13 @@ private theorem found96 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks96_0, checks96_1⟩, treeCheck_cons.mpr ⟨checks96_2, checks96_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks96_4, checks96_5⟩, treeCheck_cons.mpr ⟨checks96_6, checks96_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks96_8, checks96_9⟩, treeCheck_cons.mpr ⟨checks96_10, checks96_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks96_12, checks96_13⟩, treeCheck_cons.mpr ⟨checks96_14, checks96_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks96
   · decide +kernel
 
-private theorem checks97_0 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 3556995 1 0 = true := by decide +kernel
-private theorem checks97_1 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 96135 37 128 = true := by decide +kernel
-private theorem checks97_2 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 122655 29 256 = true := by decide +kernel
-private theorem checks97_3 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 3315 1073 384 = true := by decide +kernel
-private theorem checks97_4 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 209235 17 512 = true := by decide +kernel
-private theorem checks97_5 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 5655 629 640 = true := by decide +kernel
-private theorem checks97_6 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 7215 493 768 = true := by decide +kernel
-private theorem checks97_7 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 195 18241 896 = true := by decide +kernel
-private theorem checks97_8 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 273615 13 1024 = true := by decide +kernel
-private theorem checks97_9 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 7395 481 1152 = true := by decide +kernel
-private theorem checks97_10 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 9435 377 1280 = true := by decide +kernel
-private theorem checks97_11 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 255 13949 1408 = true := by decide +kernel
-private theorem checks97_12 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 16095 221 1536 = true := by decide +kernel
-private theorem checks97_13 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 435 8177 1664 = true := by decide +kernel
-private theorem checks97_14 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 555 6409 1792 = true := by decide +kernel
-private theorem checks97_15 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 15 237133 1920 = true := by decide +kernel
-private theorem checks97_16 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 711399 5 2048 = true := by decide +kernel
-private theorem checks97_17 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 19227 185 2176 = true := by decide +kernel
-private theorem checks97_18 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 24531 145 2304 = true := by decide +kernel
-private theorem checks97_19 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 663 5365 2432 = true := by decide +kernel
-private theorem checks97_20 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 41847 85 2560 = true := by decide +kernel
-private theorem checks97_21 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 1131 3145 2688 = true := by decide +kernel
-private theorem checks97_22 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 1443 2465 2816 = true := by decide +kernel
-private theorem checks97_23 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 39 91205 2944 = true := by decide +kernel
-private theorem checks97_24 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 54723 65 3072 = true := by decide +kernel
-private theorem checks97_25 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 1479 2405 3200 = true := by decide +kernel
-private theorem checks97_26 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 1887 1885 3328 = true := by decide +kernel
-private theorem checks97_27 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 51 69745 3456 = true := by decide +kernel
-private theorem checks97_28 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 3219 1105 3584 = true := by decide +kernel
-private theorem checks97_29 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 87 40885 3712 = true := by decide +kernel
-private theorem checks97_30 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 111 32045 3840 = true := by decide +kernel
-private theorem checks97_31 : treeCheck (wordAtPacked (treePackedData 97)) [41,53,73,89,101,113,137] 3 1185665 3968 = true := by decide +kernel
+private theorem checks97 :
+    (treeCheckChunks (wordAtPacked (treePackedData 97)) 5 [5,13,17,29,37,41,53,73,89,101,113,137] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found97 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 97 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,73,89,101,113,137]) (single := 3) (word := wordAtPacked (treePackedData 97))
@@ -2799,25 +2481,13 @@ private theorem found97 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks97_0, checks97_1⟩, treeCheck_cons.mpr ⟨checks97_2, checks97_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks97_4, checks97_5⟩, treeCheck_cons.mpr ⟨checks97_6, checks97_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks97_8, checks97_9⟩, treeCheck_cons.mpr ⟨checks97_10, checks97_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks97_12, checks97_13⟩, treeCheck_cons.mpr ⟨checks97_14, checks97_15⟩⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks97_16, checks97_17⟩, treeCheck_cons.mpr ⟨checks97_18, checks97_19⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks97_20, checks97_21⟩, treeCheck_cons.mpr ⟨checks97_22, checks97_23⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks97_24, checks97_25⟩, treeCheck_cons.mpr ⟨checks97_26, checks97_27⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks97_28, checks97_29⟩, treeCheck_cons.mpr ⟨checks97_30, checks97_31⟩⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks97
   · decide +kernel
 
-private theorem checks98_0 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 96135 1 0 = true := by decide +kernel
-private theorem checks98_1 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 3315 29 128 = true := by decide +kernel
-private theorem checks98_2 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 5655 17 256 = true := by decide +kernel
-private theorem checks98_3 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 195 493 384 = true := by decide +kernel
-private theorem checks98_4 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 7395 13 512 = true := by decide +kernel
-private theorem checks98_5 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 255 377 640 = true := by decide +kernel
-private theorem checks98_6 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 435 221 768 = true := by decide +kernel
-private theorem checks98_7 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 15 6409 896 = true := by decide +kernel
-private theorem checks98_8 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 19227 5 1024 = true := by decide +kernel
-private theorem checks98_9 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 663 145 1152 = true := by decide +kernel
-private theorem checks98_10 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 1131 85 1280 = true := by decide +kernel
-private theorem checks98_11 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 39 2465 1408 = true := by decide +kernel
-private theorem checks98_12 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 1479 65 1536 = true := by decide +kernel
-private theorem checks98_13 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 51 1885 1664 = true := by decide +kernel
-private theorem checks98_14 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 87 1105 1792 = true := by decide +kernel
-private theorem checks98_15 : treeCheck (wordAtPacked (treePackedData 98)) [37,61,97,101,109,113,157] 3 32045 1920 = true := by decide +kernel
+private theorem checks98 :
+    (treeCheckChunks (wordAtPacked (treePackedData 98)) 4 [5,13,17,29,37,61,97,101,109,113,157] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found98 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 98 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,61,97,101,109,113,157]) (single := 52) (word := wordAtPacked (treePackedData 98))
@@ -2826,25 +2496,13 @@ private theorem found98 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks98_0, checks98_1⟩, treeCheck_cons.mpr ⟨checks98_2, checks98_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks98_4, checks98_5⟩, treeCheck_cons.mpr ⟨checks98_6, checks98_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks98_8, checks98_9⟩, treeCheck_cons.mpr ⟨checks98_10, checks98_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks98_12, checks98_13⟩, treeCheck_cons.mpr ⟨checks98_14, checks98_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks98
   · decide +kernel
 
-private theorem checks99_0 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 96135 1 0 = true := by decide +kernel
-private theorem checks99_1 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 3315 29 128 = true := by decide +kernel
-private theorem checks99_2 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 5655 17 256 = true := by decide +kernel
-private theorem checks99_3 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 195 493 384 = true := by decide +kernel
-private theorem checks99_4 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 7395 13 512 = true := by decide +kernel
-private theorem checks99_5 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 255 377 640 = true := by decide +kernel
-private theorem checks99_6 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 435 221 768 = true := by decide +kernel
-private theorem checks99_7 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 15 6409 896 = true := by decide +kernel
-private theorem checks99_8 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 19227 5 1024 = true := by decide +kernel
-private theorem checks99_9 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 663 145 1152 = true := by decide +kernel
-private theorem checks99_10 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 1131 85 1280 = true := by decide +kernel
-private theorem checks99_11 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 39 2465 1408 = true := by decide +kernel
-private theorem checks99_12 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 1479 65 1536 = true := by decide +kernel
-private theorem checks99_13 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 51 1885 1664 = true := by decide +kernel
-private theorem checks99_14 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 87 1105 1792 = true := by decide +kernel
-private theorem checks99_15 : treeCheck (wordAtPacked (treePackedData 99)) [37,53,73,89,109,157,173] 3 32045 1920 = true := by decide +kernel
+private theorem checks99 :
+    (treeCheckChunks (wordAtPacked (treePackedData 99)) 4 [5,13,17,29,37,53,73,89,109,157,173] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found99 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 99 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,53,73,89,109,157,173]) (single := 15) (word := wordAtPacked (treePackedData 99))
@@ -2853,41 +2511,13 @@ private theorem found99 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k =
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks99_0, checks99_1⟩, treeCheck_cons.mpr ⟨checks99_2, checks99_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks99_4, checks99_5⟩, treeCheck_cons.mpr ⟨checks99_6, checks99_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks99_8, checks99_9⟩, treeCheck_cons.mpr ⟨checks99_10, checks99_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks99_12, checks99_13⟩, treeCheck_cons.mpr ⟨checks99_14, checks99_15⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks99
   · decide +kernel
 
-private theorem checks100_0 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 3556995 1 0 = true := by decide +kernel
-private theorem checks100_1 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 96135 37 128 = true := by decide +kernel
-private theorem checks100_2 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 122655 29 256 = true := by decide +kernel
-private theorem checks100_3 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 3315 1073 384 = true := by decide +kernel
-private theorem checks100_4 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 209235 17 512 = true := by decide +kernel
-private theorem checks100_5 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 5655 629 640 = true := by decide +kernel
-private theorem checks100_6 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 7215 493 768 = true := by decide +kernel
-private theorem checks100_7 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 195 18241 896 = true := by decide +kernel
-private theorem checks100_8 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 273615 13 1024 = true := by decide +kernel
-private theorem checks100_9 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 7395 481 1152 = true := by decide +kernel
-private theorem checks100_10 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 9435 377 1280 = true := by decide +kernel
-private theorem checks100_11 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 255 13949 1408 = true := by decide +kernel
-private theorem checks100_12 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 16095 221 1536 = true := by decide +kernel
-private theorem checks100_13 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 435 8177 1664 = true := by decide +kernel
-private theorem checks100_14 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 555 6409 1792 = true := by decide +kernel
-private theorem checks100_15 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 15 237133 1920 = true := by decide +kernel
-private theorem checks100_16 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 711399 5 2048 = true := by decide +kernel
-private theorem checks100_17 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 19227 185 2176 = true := by decide +kernel
-private theorem checks100_18 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 24531 145 2304 = true := by decide +kernel
-private theorem checks100_19 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 663 5365 2432 = true := by decide +kernel
-private theorem checks100_20 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 41847 85 2560 = true := by decide +kernel
-private theorem checks100_21 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 1131 3145 2688 = true := by decide +kernel
-private theorem checks100_22 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 1443 2465 2816 = true := by decide +kernel
-private theorem checks100_23 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 39 91205 2944 = true := by decide +kernel
-private theorem checks100_24 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 54723 65 3072 = true := by decide +kernel
-private theorem checks100_25 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 1479 2405 3200 = true := by decide +kernel
-private theorem checks100_26 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 1887 1885 3328 = true := by decide +kernel
-private theorem checks100_27 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 51 69745 3456 = true := by decide +kernel
-private theorem checks100_28 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 3219 1105 3584 = true := by decide +kernel
-private theorem checks100_29 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 87 40885 3712 = true := by decide +kernel
-private theorem checks100_30 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 111 32045 3840 = true := by decide +kernel
-private theorem checks100_31 : treeCheck (wordAtPacked (treePackedData 100)) [41,53,61,73,97,101,109] 3 1185665 3968 = true := by decide +kernel
+private theorem checks100 :
+    (treeCheckChunks (wordAtPacked (treePackedData 100)) 5 [5,13,17,29,37,41,53,61,73,97,101,109] 3 1 0).all id = true := by
+  decide +kernel
+
 set_option maxRecDepth 16000 in
 private theorem found100 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k = 100 := by
   apply using_tree_certificate (p := 3) (ps := [5,13,17,29,37,41,53,61,73,97,101,109]) (single := 97) (word := wordAtPacked (treePackedData 100))
@@ -2896,7 +2526,7 @@ private theorem found100 : ∃ k : ℕ, 1 ≤ k ∧ OMA.S_oeis_a328416.numSol k 
   · decide +kernel
   · decide +kernel
   · decide +kernel
-  · exact treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks100_0, checks100_1⟩, treeCheck_cons.mpr ⟨checks100_2, checks100_3⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks100_4, checks100_5⟩, treeCheck_cons.mpr ⟨checks100_6, checks100_7⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks100_8, checks100_9⟩, treeCheck_cons.mpr ⟨checks100_10, checks100_11⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks100_12, checks100_13⟩, treeCheck_cons.mpr ⟨checks100_14, checks100_15⟩⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks100_16, checks100_17⟩, treeCheck_cons.mpr ⟨checks100_18, checks100_19⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks100_20, checks100_21⟩, treeCheck_cons.mpr ⟨checks100_22, checks100_23⟩⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks100_24, checks100_25⟩, treeCheck_cons.mpr ⟨checks100_26, checks100_27⟩⟩, treeCheck_cons.mpr ⟨treeCheck_cons.mpr ⟨checks100_28, checks100_29⟩, treeCheck_cons.mpr ⟨checks100_30, checks100_31⟩⟩⟩⟩⟩
+  · simpa only [treeCheckChunks_all] using checks100
   · decide +kernel
 
 end UnitCounts
@@ -3005,3 +2635,4 @@ theorem OMA.solution : OMA.R_oeis_a328416_R1.H1 := by
   · exact UnitCounts.found98
   · exact UnitCounts.found99
   · exact UnitCounts.found100
+
